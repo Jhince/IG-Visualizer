@@ -1,0 +1,17 @@
+{
+  "name": "FERRO // TELEMETRY — Producer Visualizer Studio",
+  "short_name": "FERRO // VIS",
+  "description": "Zero-editing 60fps audio visualizer for Instagram Reels, TikTok, YouTube & Spotify Canvas with 36 rigs across 6 genres.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#08090b",
+  "theme_color": "#ff4800",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

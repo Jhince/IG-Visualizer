@@ -140,3 +140,43 @@ export const PALETTES = {
     glowHex: 'rgba(124, 156, 255, 0.72)'
   }
 };
+
+function hexToRgbTuple(hex) {
+  const clean = (hex || '#ff4800').replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean.padEnd(6, '0');
+  const n = parseInt(full, 16);
+  const r = ((n >> 16) & 255) / 255;
+  const g = ((n >> 8) & 255) / 255;
+  const b = (n & 255) / 255;
+  return [r, g, b];
+}
+
+function rgbTupleToRgba([r, g, b], alpha) {
+  return `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${alpha})`;
+}
+
+function mixHex(hexA, hexB, t) {
+  const a = hexToRgbTuple(hexA), b = hexToRgbTuple(hexB);
+  const m = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  return '#' + m.map(v => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0')).join('');
+}
+
+export function buildCustomPalette(accentHex = '#ff4800', secondaryHex = '#d2d7df', bgHex = '#070709') {
+  const bgRgb = hexToRgbTuple(bgHex);
+  const accentRgb = hexToRgbTuple(accentHex);
+  const secondaryRgb = hexToRgbTuple(secondaryHex);
+  return {
+    id: 'custom',
+    name: 'CUSTOM // FORGE',
+    bgHex,
+    bgRgb,
+    accentHex,
+    accentRgb,
+    secondaryHex,
+    secondaryRgb,
+    hotHex: mixHex(accentHex, '#ffffff', 0.82),
+    dimHex: mixHex(bgHex, secondaryHex, 0.34),
+    gridHex: rgbTupleToRgba(secondaryRgb, 0.14),
+    glowHex: rgbTupleToRgba(accentRgb, 0.74)
+  };
+}

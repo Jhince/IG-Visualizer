@@ -88,7 +88,39 @@ export class VisualModes {
     this.ambientLofi = new AmbientLofiPack();
   }
 
-  render(ctx, w, h, audio, palette, vizId, params, timeSec, dt) {
+  _dispatchViz(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt) {
+    if (vizId === 'ind_ferro') {
+      this._renderFerroReactor(ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
+    } else if (vizId === 'ind_turbine') {
+      this._renderTurbineForge(ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
+    } else if (vizId === 'ind_sonar') {
+      this._renderSonarTerrain(ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
+    } else if (vizId === 'ind_monolith') {
+      this._renderMonolithCrush(ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
+    } else if (vizId === 'ind_press' || vizId === 'ind_bunker') {
+      this.industrialExtras.render(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
+    } else if (vizId === 'xeno_tesseract' || vizId === 'xeno_mycelium' || vizId === 'xeno_attractor' || vizId === 'xeno_cortex') {
+      const mMap = { xeno_tesseract: 4, xeno_mycelium: 5, xeno_attractor: 6, xeno_cortex: 7 };
+      this.alien.render(ctx, w, h, cx, cy, scaleUnit, audio, palette, mMap[vizId], params, timeSec, safeDt, chaosAmt, {
+        drawElectricArc: this._drawElectricArc.bind(this),
+        drawSoundSignatureDock: this._drawSoundSignatureDock.bind(this)
+      });
+    } else if (vizId === 'xeno_prism' || vizId === 'xeno_eclipse') {
+      this.xenoExtras.render(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
+    } else if (vizId.startsWith('trap_')) {
+      this.trapDrill.render(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
+    } else if (vizId.startsWith('rave_')) {
+      this.technoRave.render(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
+    } else if (vizId.startsWith('dnb_')) {
+      this.dnbBreaks.render(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
+    } else if (vizId.startsWith('amb_')) {
+      this.ambientLofi.render(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt);
+    } else {
+      this._renderFerroReactor(ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
+    }
+  }
+
+  render(ctx, w, h, audio, palette, vizId, params, timeSec, dt, mixer = null, mediaBackdrop = null) {
     const safeDt = Math.min(Math.max(dt, 0.004), 0.05);
     const speed = params.speed;
     const scaleUnit = Math.min(w, h);
@@ -142,35 +174,21 @@ export class VisualModes {
     ctx.scale(zoom, zoom);
     ctx.translate(-cx, -cy);
 
-    // Dispatch across all 36 visualizers in 6 genre packs
-    if (vizId === 'ind_ferro') {
-      this._renderFerroReactor(ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
-    } else if (vizId === 'ind_turbine') {
-      this._renderTurbineForge(ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
-    } else if (vizId === 'ind_sonar') {
-      this._renderSonarTerrain(ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
-    } else if (vizId === 'ind_monolith') {
-      this._renderMonolithCrush(ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
-    } else if (vizId === 'ind_press' || vizId === 'ind_bunker') {
-      this.industrialExtras.render(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
-    } else if (vizId === 'xeno_tesseract' || vizId === 'xeno_mycelium' || vizId === 'xeno_attractor' || vizId === 'xeno_cortex') {
-      const mMap = { xeno_tesseract: 4, xeno_mycelium: 5, xeno_attractor: 6, xeno_cortex: 7 };
-      this.alien.render(ctx, w, h, cx, cy, scaleUnit, audio, palette, mMap[vizId], params, timeSec, safeDt, chaosAmt, {
-        drawElectricArc: this._drawElectricArc.bind(this),
-        drawSoundSignatureDock: this._drawSoundSignatureDock.bind(this)
-      });
-    } else if (vizId === 'xeno_prism' || vizId === 'xeno_eclipse') {
-      this.xenoExtras.render(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
-    } else if (vizId.startsWith('trap_')) {
-      this.trapDrill.render(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
-    } else if (vizId.startsWith('rave_')) {
-      this.technoRave.render(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
-    } else if (vizId.startsWith('dnb_')) {
-      this.dnbBreaks.render(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
-    } else if (vizId.startsWith('amb_')) {
-      this.ambientLofi.render(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt);
-    } else {
-      this._renderFerroReactor(ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
+    // Primary Rig (Layer A)
+    this._dispatchViz(vizId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
+
+    // Optional Dual-Rig DNA Mixer (Layer B Overlay!)
+    if (mixer && mixer.layerBId && mixer.layerBId !== 'none' && mixer.layerBId !== vizId && mixer.layerBOpacity > 0.02) {
+      ctx.save();
+      ctx.globalCompositeOperation = mixer.layerBBlend || 'screen';
+      ctx.globalAlpha = mixer.layerBOpacity;
+      this._dispatchViz(mixer.layerBId, ctx, w, h, cx, cy, scaleUnit, audio, palette, params, timeSec, safeDt, chaosAmt);
+      ctx.restore();
+    }
+
+    // Optional 3D Floating Cover-Art / Video Monolith Slab
+    if (mediaBackdrop && mediaBackdrop.mode === 'slab3d') {
+      mediaBackdrop.renderSlab3D(ctx, w, h, audio, palette, params, timeSec, safeDt);
     }
 
     ctx.restore();

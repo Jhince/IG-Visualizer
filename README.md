@@ -1,6 +1,6 @@
-# FERRO // TELEMETRY — Multi-Genre Instagram Beat Visualizer
+# FERRO // TELEMETRY v3.0 — Multi-Genre Producer Visualizer Studio
 
-A zero-editing, browser-based **60 FPS** audio visualizer built for music producers who want to drop a beat fragment and export ready-to-post **Instagram Reels (`9:16`)**, **Feed (`4:5`)**, or **Square (`1:1`)** videos with muxed audio directly from the browser.
+A zero-editing, browser-based **60 FPS** music video & audio visualizer studio built for producers who want to drop a beat and export ready-to-post **Instagram Reels (`9:16`)**, **TikTok**, **YouTube Shorts**, **Spotify Canvas (`8s`)**, **YouTube Type Beats (`16:9`)**, **Feed (`4:5`)**, or **Square (`1:1`)** videos directly from the browser.
 
 **Live Web App (GitHub Pages):** `https://jhince.github.io/IG-Visualizer/`
 
@@ -15,17 +15,13 @@ A zero-editing, browser-based **60 FPS** audio visualizer built for music produc
   4. **TECHNO // RAVE & ACID** — `ACID // 303 LIQUID`, `WAREHOUSE // LASER`, `CONDUIT // TUNNEL`, `MODULAR // PATCH`, `MOIRE // POLAR`, `LOOM // MANDALA`
   5. **DNB // BREAKBEAT & HALFTIME** — `NEURO // FIELD`, `AMEN // SLICER`, `VELOCITY // WARP`, `FIBER // TWIN DATA`, `MERCURY // LIQUID`, `BREAKCORE // SHARD`
   6. **AMBIENT // LO-FI & CINEMATIC** — `HORIZON // OUTRUN`, `REEL // ANALOG TAPE`, `NEBULA // DRIFT`, `SILK // RIBBONS`, `SOLAR // CORONA`, `NOCTURNE // RAIN`
-- **Brickwall & Sub-Heavy 6-Stem Audio Recognition**:
-  - 4096-point FFT with **AGC Clip-Safe** adaptive contrast so ultra-loud, clipped, high-sub beats never saturate into a flat pulse.
-  - Real-time separation & tracking of **808 Sub Pitch (Hz)**, **Kick Flux**, **Trap Claps/Snares**, **Tonal Lead Synth Melody (Hz)**, **Hi-Hat Ratchet Rolls**, and **Clipping Chaos (%)**.
-- **Zero-Editing Instagram Workflow**:
-  - **Full-Window Drag & Drop** (`.wav`, `.mp3`, `.flac`, `.ogg`, `.m4a`).
-  - **`⚡ AUTO-DROP`**: Automatically scans your beat and locks the `IN → OUT` fragment brackets onto the hardest drop.
-  - **Interactive Waveform Trimmer**: Drag `IN` / `OUT` handles or slide the 15s / 30s / 60s window across the track.
-  - **Instagram Safe-Zone Guide**: Preview-only overlay showing where Reels icons and captions sit (never baked into the export).
-  - **Baked Producer Overlay**: Track title, `@handle`, BPM, key/tag, optional cover art/logo badge, and auto-saved producer profile (`localStorage`).
-  - **One-Click 1080p / 720p 60fps Video Export**: Muxes canvas video + Web Audio directly to **MP4 (H.264)** (with WebM VP9 fallback).
-- **10 Color Palettes**, **★ Favorites**, **`🎲 RANDOM` Combo Generator**, **Auto-Tune per Genre**, and **Focus / Theater Mode (`F`)**.
+- **Auto-Director & Timeline Cues**: Automatically switches visualizers & palettes right on the beat drop with beat-synced Transition FX (*Glitch Tear*, *Whiteout Flash*, *Zoom Punch*, *CRT Collapse*), pre-drop kinetic text callouts, and up to 4 custom `+ CUE` pins on the waveform.
+- **Dual-Rig DNA Mixer & Cover-Art / Video Reactor**: Mix any GPU shader backdrop with any primary rig + Layer B overlay rig, upload audio-reactive cover art or looping `.mp4` videos (as a warped backdrop or floating 3D metallic slab), and extract matching custom palettes directly from your artwork.
+- **Live SP-404 Visual FX Pads (`Q W E A S D`)**: Perform **Invert Strobe**, **Frame Stutter**, **Hyper-Zoom**, **VHS Crush**, **Kaleido Mirror**, and **Blackout Scope** live — with optional `● REC` timeline automation baked into your export.
+- **Deterministic 60.00 FPS Fast MP4 Export (WebCodecs + self-hosted `mp4-muxer`)**: Zero dropped frames, native H.264 + AAC `.mp4` output for Instagram/TikTok/YouTube, plus optional seamless loop micro-fades (with automatic Live Recorder fallback).
+- **Brickwall & Sub-Heavy 6-Stem Audio Recognition**: 4096-pt FFT with **AGC Clip-Safe** tracking **808 Sub Pitch (Hz)**, **Kick Flux**, **Trap Claps/Snares**, **Tonal Lead Melody (Hz)**, **Hi-Hat Rolls**, and **Clipping Chaos (%)**.
+- **Live DAW / Mic Input (`🎙 LIVE DAW`)**: Route audio straight out of FL Studio / Ableton / audio interfaces for live visuals, OBS, or streaming.
+- **Multi-Platform Ready**: `9:16 Reels`, `Spotify Canvas (8s)`, `16:9 YouTube`, `4:5 Feed`, `1:1 Square`, IG/TikTok/Shorts safe-zone guides, 4 typography presets, Rig Search, Custom Palette Forge, 1-click Shareable Preset URLs (`🔗 SHARE`), responsive mobile layout, and installable PWA.
 
 ---
 
@@ -36,6 +32,7 @@ A zero-editing, browser-based **60 FPS** audio visualizer built for music produc
 | `Space` | Play / Pause |
 | `1` – `6` | Switch Visualizer in active Genre |
 | `[` / `]` | Previous / Next Genre |
+| `Q W E A S D` | Hold Live SP-404 Visual FX Pads |
 | `P` | Cycle Color Palette |
 | `F` | Toggle Focus / Theater Mode |
 | `R` | Jump to Fragment Start (`IN`) |
@@ -44,7 +41,7 @@ A zero-editing, browser-based **60 FPS** audio visualizer built for music produc
 
 ## Running Locally
 
-Zero dependencies and no build step required:
+Zero npm dependencies and no build step required:
 
 - **Windows:** Double-click `LAUNCH_VISUALIZER.bat`
 - **Any OS (Node.js):**

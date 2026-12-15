@@ -133,6 +133,21 @@ export class AudioEngine {
 
     this.detectedBpm = 142;
     this.onFragmentEnd = null;
+
+    // Live DAW / Mic Input state
+    this.isLiveInput = false;
+    this.liveStream = null;
+    this.liveSource = null;
+
+    // Deterministic offline Radix-2 FFT scratch tables (4096-pt for WebCodecs 60fps export!)
+    this._fftReal = new Float32Array(this.fftSize);
+    this._fftImag = new Float32Array(this.fftSize);
+    this._fftWindow = new Float32Array(this.fftSize);
+    this._fftSmooth = new Float32Array(this.fftSize / 2);
+    this._simClockMs = 0;
+    for (let i = 0; i < this.fftSize; i++) {
+      this._fftWindow[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (this.fftSize - 1)));
+    }
   }
 
   ensureContext() {
@@ -306,7 +321,58 @@ export class AudioEngine {
     return Math.min(pos, this.outTime);
   }
 
+  async listAudioInputDevices() {
+    if (!navigator.mediaDevices?.enumerateDevices) return [];
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    return devs.filter(d => d.kind === 'audioinput');
+  }
+
+  /**
+   * Routes live studio audio (FL Studio / Ableton via VB-Cable / BlackHole / Audio Interface / Mic)
+   * directly into the 6-stem analyser without monitoring back to speakers (zero feedback!).
+   */
+  async startLiveInput(deviceId = '') {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('Live audio input is not supported in this browser.');
+    }
+    this.ensureContext();
+    this.stop();
+    this.stopLiveInput();
+
+    const constraints = {
+      audio: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: 2
+      }
+    };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    this.liveStream = stream;
+    this.liveSource = this.ctx.createMediaStreamSource(stream);
+    // Connect directly to analysers + export destination (skipping ctx.destination to avoid speaker feedback!)
+    this.liveSource.connect(this.analyserMain);
+    this.liveSource.connect(this.splitter);
+    this.liveSource.connect(this.exportDest);
+    this.isLiveInput = true;
+    return stream;
+  }
+
+  stopLiveInput() {
+    if (this.liveSource) {
+      try { this.liveSource.disconnect(); } catch (_) {}
+      this.liveSource = null;
+    }
+    if (this.liveStream) {
+      this.liveStream.getTracks().forEach(t => t.stop());
+      this.liveStream = null;
+    }
+    this.isLiveInput = false;
+  }
+
   play(fromTime = null) {
+    if (this.isLiveInput) this.stopLiveInput();
     if (!this.buffer) return;
     this.ensureContext();
     this._teardownSource();
@@ -395,7 +461,7 @@ export class AudioEngine {
   update(dt, gainMultiplier = 1.25, timeSec = 0) {
     const safeDt = Math.min(Math.max(dt, 0.004), 0.05);
 
-    if (!this.analyserMain || !this.isPlaying) {
+    if (!this.analyserMain || (!this.isPlaying && !this.isLiveInput)) {
       this._updateStandby(safeDt, timeSec);
       return;
     }
@@ -404,7 +470,109 @@ export class AudioEngine {
     this.analyserL.getFloatTimeDomainData(this.timeL);
     this.analyserR.getFloatTimeDomainData(this.timeR);
 
-    const sr = this.ctx.sampleRate;
+    this._processFrame(safeDt, gainMultiplier, this.ctx.sampleRate, performance.now());
+  }
+
+  /**
+   * Deterministic Offline Frame Analysis for 60.00 FPS WebCodecs MP4 Rendering:
+   * Computes exact stereo waveforms + 4096-pt Hann-windowed Radix-2 FFT at `absTimeSec`
+   * straight from `this.buffer`, guaranteeing zero frame drops and identical visual choreography!
+   */
+  resetOfflineState() {
+    this._fftSmooth.fill(0);
+    this._simClockMs = 0;
+    this.lastKickTime = -999;
+    this.lastSnareTime = -999;
+    this.lastHatTime = -999;
+    this.recoil = 0;
+    this.recoilVel = 0;
+    this.snapRecoil = 0;
+    this.snapVel = 0;
+    this.kickPulse = 0;
+    this.snarePulse = 0;
+    this.hatPulse = 0;
+    this.hatDensity = 0;
+    this.leadPulse = 0;
+    this.prevFreqMag.fill(0);
+  }
+
+  analyzeOfflineFrame(absTimeSec, dt, gainMultiplier = 1.25) {
+    if (!this.buffer) return;
+    const sr = this.buffer.sampleRate;
+    const ch0 = this.buffer.getChannelData(0);
+    const ch1 = this.buffer.numberOfChannels > 1 ? this.buffer.getChannelData(1) : ch0;
+    const centerIdx = Math.floor(absTimeSec * sr);
+
+    // Fill stereo time buffers (2048 samples ending at current frame)
+    const tStart = centerIdx - this.timeSize;
+    for (let i = 0; i < this.timeSize; i++) {
+      const idx = tStart + i;
+      this.timeL[i] = idx >= 0 && idx < ch0.length ? ch0[idx] : 0;
+      this.timeR[i] = idx >= 0 && idx < ch1.length ? ch1[idx] : 0;
+    }
+
+    // Fill 4096-pt Hann-windowed mono buffer for Radix-2 FFT
+    const N = this.fftSize;
+    const fStart = centerIdx - N;
+    const re = this._fftReal;
+    const im = this._fftImag;
+    const win = this._fftWindow;
+    for (let i = 0; i < N; i++) {
+      const idx = fStart + i;
+      const sample = idx >= 0 && idx < ch0.length ? (ch0[idx] + ch1[idx]) * 0.5 : 0;
+      re[i] = sample * win[i];
+      im[i] = 0;
+    }
+
+    // In-place iterative Radix-2 Cooley-Tukey FFT
+    let j = 0;
+    for (let i = 0; i < N; i++) {
+      if (i < j) {
+        const tr = re[i]; re[i] = re[j]; re[j] = tr;
+      }
+      let m = N >> 1;
+      while (m >= 1 && j >= m) { j -= m; m >>= 1; }
+      j += m;
+    }
+    for (let size = 2; size <= N; size <<= 1) {
+      const half = size >> 1;
+      const theta = (-2 * Math.PI) / size;
+      const wpr = Math.cos(theta);
+      const wpi = Math.sin(theta);
+      for (let start = 0; start < N; start += size) {
+        let wr = 1, wi = 0;
+        for (let k = 0; k < half; k++) {
+          const i1 = start + k;
+          const i2 = i1 + half;
+          const tr = wr * re[i2] - wi * im[i2];
+          const ti = wr * im[i2] + wi * re[i2];
+          re[i2] = re[i1] - tr;
+          im[i2] = im[i1] - ti;
+          re[i1] += tr;
+          im[i1] += ti;
+          const nwr = wr * wpr - wi * wpi;
+          wi = wr * wpi + wi * wpr;
+          wr = nwr;
+        }
+      }
+    }
+
+    // Convert FFT bins to WebAudio-compatible dB array with matching smoothing constant
+    const smooth = this.analyserMain ? this.analyserMain.smoothingTimeConstant : 0.34;
+    const invN = 2 / N;
+    const bins = N >> 1;
+    for (let b = 0; b < bins; b++) {
+      const mag = Math.hypot(re[b], im[b]) * invN;
+      const sm = this._fftSmooth[b] * smooth + mag * (1 - smooth);
+      this._fftSmooth[b] = sm;
+      this.freqFloat[b] = sm > 1e-6 ? 20 * Math.log10(sm) : -100;
+    }
+
+    this._simClockMs += dt * 1000;
+    this._processFrame(dt, gainMultiplier, sr, this._simClockMs);
+  }
+
+  _processFrame(safeDt, gainMultiplier, sr, nowMs) {
     const binHz = sr / this.fftSize;
     const bins = this.freqFloat.length;
 
@@ -535,7 +703,6 @@ export class AudioEngine {
     this.kickFluxHist[this.kickFluxIdx] = kickFluxScore;
     this.kickFluxIdx = (this.kickFluxIdx + 1) % this.kickFluxHist.length;
 
-    const nowMs = performance.now();
     if (kickFluxScore > Math.max(0.14, kAvg * 1.38) && nowMs - this.lastKickTime > 115) {
       this.lastKickTime = nowMs;
       const strength = Math.min(1, (kickFluxScore - kAvg * 0.6) * 2.1);

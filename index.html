@@ -3,10 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FERRO // TELEMETRY — Multi-Genre Producer Visualizer Studio (36 Rigs)</title>
+  <meta name="theme-color" content="#ff4800" />
+  <title>FERRO // TELEMETRY v3.0 — Multi-Genre Producer Visualizer Studio</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,8 +17,8 @@
   <div class="global-drop-overlay hidden" id="globalDropOverlay">
     <div class="global-drop-box">
       <div class="global-drop-icon">◈</div>
-      <div class="global-drop-title">DROP YOUR BEAT ANYWHERE</div>
-      <div class="global-drop-sub">WAV · MP3 · FLAC · OGG · M4A — AUTO-DETECTS BPM &amp; DROP</div>
+      <div class="global-drop-title">DROP BEAT OR ARTWORK ANYWHERE</div>
+      <div class="global-drop-sub">AUDIO (WAV · MP3 · FLAC · OGG) OR COVER ART / VIDEO LOOP (PNG · JPG · MP4)</div>
     </div>
   </div>
 
@@ -27,9 +30,10 @@
           <span class="hazard-stripe"></span>
           <span class="brand-title">FERRO // TELEMETRY</span>
         </div>
-        <span class="brand-tag">6 GENRES · 36 VISUALIZERS · IG 60FPS</span>
+        <span class="brand-tag">v3.0 · 36 RIGS · AUTO-DIRECTOR · 60FPS MP4</span>
       </div>
       <div class="topbar-status">
+        <button class="btn-micro" id="btnSharePreset" title="Copy shareable preset URL to clipboard">🔗 SHARE</button>
         <button class="btn-micro" id="btnTheater" title="Toggle Focus / Theater Mode (F)">⛶ FOCUS</button>
         <div class="status-pill" id="engineStatusPill">
           <span class="led" id="statusLed"></span>
@@ -41,16 +45,29 @@
       </div>
     </header>
 
+    <!-- Mobile Tab Bar (visible only on <= 960px) -->
+    <nav class="mobile-nav" id="mobileNav">
+      <button class="m-tab active" data-mtab="stage">PREVIEW</button>
+      <button class="m-tab" data-mtab="left">RIGS &amp; ART</button>
+      <button class="m-tab" data-mtab="right">FX &amp; DRIVE</button>
+    </nav>
+
     <!-- Main 3-Column Console -->
     <main class="workspace" id="workspace">
-      <!-- LEFT RACK: Source, Genre Browser (36 Visualizers), Palettes, Metadata -->
-      <aside class="rack rack-left">
+      <!-- LEFT RACK: Source, Genre Browser, DNA Mixer, Cover Art, Palettes, Metadata -->
+      <aside class="rack rack-left" id="rackLeft">
         <section class="module">
           <div class="module-head">
             <span class="module-id">01 // SIGNAL INPUT</span>
-            <button class="btn-micro btn-accent" id="btnLoadDemo" title="Load built-in chaotic beat demo">
-              ⚡ DEMO BEAT
-            </button>
+            <div class="head-actions">
+              <button class="btn-micro" id="btnLiveInput" title="Route live DAW / Audio Interface / Mic into visualizer">🎙 LIVE DAW</button>
+              <button class="btn-micro btn-accent" id="btnLoadDemo" title="Load built-in chaotic beat demo">⚡ DEMO</button>
+            </div>
+          </div>
+
+          <div class="live-device-row hidden" id="liveDeviceRow">
+            <select id="selectAudioDevice" class="compact-select"></select>
+            <button class="btn-micro btn-danger" id="btnStopLive">STOP</button>
           </div>
 
           <div class="dropzone" id="dropzone" tabindex="0">
@@ -64,10 +81,10 @@
         <section class="module">
           <div class="module-head">
             <span class="module-id">02 // GENRE &amp; VISUALIZERS</span>
-            <div class="head-actions">
-              <button class="btn-micro" id="btnRandomize" title="Random visualizer + palette in this genre">🎲 RANDOM</button>
-            </div>
+            <button class="btn-micro" id="btnRandomize" title="Random visualizer + palette">🎲 RANDOM</button>
           </div>
+
+          <input type="search" id="inputRigSearch" class="rig-search" placeholder="🔍 Search 36 rigs (808, 4D, alien, laser, lo-fi...)" />
 
           <!-- 6 Genre Tabs + Favorites -->
           <div class="genre-tabs" id="genreTabs"></div>
@@ -79,78 +96,148 @@
             </label>
           </div>
 
-          <!-- Dynamic 6-Visualizer Grid for Active Genre -->
+          <!-- Dynamic Visualizer Grid -->
           <div class="mode-grid" id="modeGrid"></div>
         </section>
 
+        <!-- NEW: DNA MIXER + COVER ART / VIDEO REACTOR -->
         <section class="module">
           <div class="module-head">
-            <span class="module-id">03 // PALETTE &amp; FORMAT</span>
-            <span class="module-hint">10 PALETTES</span>
-          </div>
-          <div class="palette-row" id="paletteRow">
-            <button class="swatch active" data-palette="tungsten" title="Tungsten Hazard">
-              <span class="swatch-dot" style="background: linear-gradient(135deg, #ff4800 50%, #d4d8df 50%)"></span>
-              <span>TUNGSTEN</span>
-            </button>
-            <button class="swatch" data-palette="phosphor" title="Phosphor CRT">
-              <span class="swatch-dot" style="background: linear-gradient(135deg, #39ff6a 50%, #103b1e 50%)"></span>
-              <span>PHOSPHOR</span>
-            </button>
-            <button class="swatch" data-palette="sodium" title="Sodium Foundry">
-              <span class="swatch-dot" style="background: linear-gradient(135deg, #ffb000 50%, #d92b04 50%)"></span>
-              <span>SODIUM</span>
-            </button>
-            <button class="swatch" data-palette="chrome" title="Cold Chrome">
-              <span class="swatch-dot" style="background: linear-gradient(135deg, #00e5ff 50%, #eef2f7 50%)"></span>
-              <span>CHROME</span>
-            </button>
-            <button class="swatch" data-palette="crimson" title="Crimson Siren">
-              <span class="swatch-dot" style="background: linear-gradient(135deg, #ff1a2b 50%, #989fa8 50%)"></span>
-              <span>CRIMSON</span>
-            </button>
-            <button class="swatch" data-palette="xenoUv" title="Xeno Ultraviolet">
-              <span class="swatch-dot" style="background: linear-gradient(135deg, #bf2eff 50%, #00ffaa 50%)"></span>
-              <span>XENO UV</span>
-            </button>
-            <button class="swatch" data-palette="acidVenom" title="Acid Venom">
-              <span class="swatch-dot" style="background: linear-gradient(135deg, #c8ff00 50%, #ff007f 50%)"></span>
-              <span>VENOM</span>
-            </button>
-            <button class="swatch" data-palette="voidIridescent" title="Void Plasma">
-              <span class="swatch-dot" style="background: linear-gradient(135deg, #ff1f8f 50%, #00f2ff 50%)"></span>
-              <span>PLASMA</span>
-            </button>
-            <button class="swatch" data-palette="sunsetTape" title="Sunset Tape (Lo-Fi / Synth)">
-              <span class="swatch-dot" style="background: linear-gradient(135deg, #ff6e40 50%, #ffbe76 50%)"></span>
-              <span>SUNSET</span>
-            </button>
-            <button class="swatch" data-palette="duskVelvet" title="Dusk Velvet (Ambient / Dream)">
-              <span class="swatch-dot" style="background: linear-gradient(135deg, #7c9cff 50%, #e0aaff 50%)"></span>
-              <span>DUSK</span>
-            </button>
+            <span class="module-id">03 // DNA MIXER &amp; ART REACTOR</span>
+            <span class="module-hint">DUAL-RIG</span>
           </div>
 
-          <div class="segmented-row" id="aspectRow">
-            <button class="seg-btn active" data-aspect="9:16">9:16 REELS</button>
-            <button class="seg-btn" data-aspect="4:5">4:5 FEED</button>
-            <button class="seg-btn" data-aspect="1:1">1:1 SQUARE</button>
-          </div>
+          <div class="field-grid">
+            <div class="field-row-2">
+              <label class="field">
+                <span>GPU SHADER OVERRIDE</span>
+                <select id="selectShaderOverride">
+                  <option value="auto" selected>AUTO (RIG DEFAULT)</option>
+                  <option value="0">01 · FERROFLUID 3D</option>
+                  <option value="1">02 · BLAST FURNACE</option>
+                  <option value="2">03 · HEX SONAR CRT</option>
+                  <option value="3">04 · BRUTALIST CANYON</option>
+                  <option value="4">05 · HYPERBOLIC 4D</option>
+                  <option value="5">06 · VORONOI BIO</option>
+                  <option value="6">07 · BLACK HOLE</option>
+                  <option value="7">08 · XENO AURORA</option>
+                  <option value="8">09 · OUTRUN SUN GRID</option>
+                  <option value="9">10 · RAVE LASER FOG</option>
+                  <option value="10">11 · LIQUID MERCURY</option>
+                  <option value="11">12 · WARM NEBULA</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>LAYER B OVERLAY RIG</span>
+                <select id="selectLayerB">
+                  <option value="none" selected>OFF (SINGLE RIG)</option>
+                </select>
+              </label>
+            </div>
 
-          <div class="inline-controls">
-            <label class="toggle-chip">
-              <input type="checkbox" id="toggleSafeZone" />
-              <span>IG SAFE ZONE OVERLAY (PREVIEW ONLY)</span>
+            <div class="field-row-2" id="layerBControls">
+              <label class="field">
+                <span>LAYER B BLEND</span>
+                <select id="selectLayerBBlend">
+                  <option value="screen" selected>SCREEN</option>
+                  <option value="lighter">ADDITIVE GLOW</option>
+                  <option value="source-over">NORMAL</option>
+                </select>
+              </label>
+              <label class="slider-item compact-slider">
+                <div class="slider-head"><span>B OPACITY</span><strong id="valLayerBOpacity">55%</strong></div>
+                <input type="range" id="paramLayerBOpacity" min="0.1" max="1" step="0.05" value="0.55" />
+              </label>
+            </div>
+
+            <div class="divider-line"></div>
+
+            <label class="field">
+              <span>COVER ART / LOOP VIDEO REACTOR</span>
+              <div class="file-btn-row">
+                <input type="file" id="mediaFileInput" accept="image/*,video/mp4,video/webm" hidden />
+                <button class="btn-mini" id="btnUploadMedia" type="button">📁 UPLOAD IMG / MP4</button>
+                <button class="btn-mini btn-accent-mini" id="btnExtractPalette" type="button" title="Extract custom palette colors from uploaded artwork">🎨 COLORS</button>
+                <button class="btn-mini btn-ghost" id="btnClearMedia" type="button" title="Remove backdrop">✕</button>
+              </div>
             </label>
+
+            <div class="field-row-2">
+              <label class="field">
+                <span>ART DISPLAY MODE</span>
+                <select id="selectMediaMode">
+                  <option value="off" selected>OFF</option>
+                  <option value="backdrop">WARPED BACKDROP</option>
+                  <option value="slab3d">3D FLOATING SLAB</option>
+                </select>
+              </label>
+              <label class="slider-item compact-slider">
+                <div class="slider-head"><span>ART OPACITY</span><strong id="valMediaOpacity">65%</strong></div>
+                <input type="range" id="paramMediaOpacity" min="0.15" max="1" step="0.05" value="0.65" />
+              </label>
+            </div>
           </div>
         </section>
 
         <section class="module">
           <div class="module-head">
-            <span class="module-id">04 // BAKED OVERLAY INFO</span>
-            <span class="module-hint">AUTO-SAVED</span>
+            <span class="module-id">04 // PALETTE, PLATFORM &amp; INFO</span>
+            <span class="module-hint">SAVED</span>
           </div>
+
+          <div class="palette-row" id="paletteRow">
+            <button class="swatch active" data-palette="tungsten"><span class="swatch-dot" style="background: linear-gradient(135deg, #ff4800 50%, #d4d8df 50%)"></span><span>TUNGSTEN</span></button>
+            <button class="swatch" data-palette="phosphor"><span class="swatch-dot" style="background: linear-gradient(135deg, #39ff6a 50%, #103b1e 50%)"></span><span>PHOSPHOR</span></button>
+            <button class="swatch" data-palette="sodium"><span class="swatch-dot" style="background: linear-gradient(135deg, #ffb000 50%, #d92b04 50%)"></span><span>SODIUM</span></button>
+            <button class="swatch" data-palette="chrome"><span class="swatch-dot" style="background: linear-gradient(135deg, #00e5ff 50%, #eef2f7 50%)"></span><span>CHROME</span></button>
+            <button class="swatch" data-palette="crimson"><span class="swatch-dot" style="background: linear-gradient(135deg, #ff1a2b 50%, #989fa8 50%)"></span><span>CRIMSON</span></button>
+            <button class="swatch" data-palette="xenoUv"><span class="swatch-dot" style="background: linear-gradient(135deg, #bf2eff 50%, #00ffaa 50%)"></span><span>XENO UV</span></button>
+            <button class="swatch" data-palette="acidVenom"><span class="swatch-dot" style="background: linear-gradient(135deg, #c8ff00 50%, #ff007f 50%)"></span><span>VENOM</span></button>
+            <button class="swatch" data-palette="voidIridescent"><span class="swatch-dot" style="background: linear-gradient(135deg, #ff1f8f 50%, #00f2ff 50%)"></span><span>PLASMA</span></button>
+            <button class="swatch" data-palette="sunsetTape"><span class="swatch-dot" style="background: linear-gradient(135deg, #ff6e40 50%, #ffbe76 50%)"></span><span>SUNSET</span></button>
+            <button class="swatch" data-palette="duskVelvet"><span class="swatch-dot" style="background: linear-gradient(135deg, #7c9cff 50%, #e0aaff 50%)"></span><span>DUSK</span></button>
+          </div>
+
+          <!-- Custom Palette Forge -->
+          <div class="custom-forge-row">
+            <span class="forge-label">CUSTOM FORGE:</span>
+            <label class="color-chip" title="Accent Color"><input type="color" id="colorAccent" value="#ff4800" /><span>ACC</span></label>
+            <label class="color-chip" title="Secondary Color"><input type="color" id="colorSecondary" value="#d2d7df" /><span>SEC</span></label>
+            <label class="color-chip" title="Background Color"><input type="color" id="colorBg" value="#070709" /><span>BG</span></label>
+            <button class="btn-micro" id="btnApplyCustomPal" type="button">USE</button>
+          </div>
+
+          <!-- Multi-Platform Formats -->
+          <div class="segmented-row-5" id="aspectRow">
+            <button class="seg-btn active" data-aspect="9:16" title="Instagram Reels / TikTok / YT Shorts">9:16</button>
+            <button class="seg-btn" data-aspect="canvas" title="Spotify Canvas (9:16 8s Loop)">CANVAS</button>
+            <button class="seg-btn" data-aspect="16:9" title="YouTube Type Beat (1920×1080)">16:9 YT</button>
+            <button class="seg-btn" data-aspect="4:5" title="Instagram Feed Portrait">4:5</button>
+            <button class="seg-btn" data-aspect="1:1" title="Square Post">1:1</button>
+          </div>
+
           <div class="field-grid">
+            <div class="field-row-2">
+              <label class="field">
+                <span>SAFE-ZONE GUIDE</span>
+                <select id="selectSafeZone">
+                  <option value="off" selected>OFF (CLEAN)</option>
+                  <option value="ig">IG REELS</option>
+                  <option value="tiktok">TIKTOK</option>
+                  <option value="shorts">YT SHORTS</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>TITLE FONT</span>
+                <select id="selectFontPreset">
+                  <option value="chakra" selected>CHAKRA IND.</option>
+                  <option value="syne">SYNE EXPR.</option>
+                  <option value="space">SPACE SWISS</option>
+                  <option value="mono">MONO TERM.</option>
+                </select>
+              </label>
+            </div>
+
             <label class="field">
               <span>BEAT TITLE</span>
               <input type="text" id="inputTitle" value="CHAOS_DROP" maxlength="28" />
@@ -179,11 +266,11 @@
                 </select>
               </label>
               <label class="field">
-                <span>LOGO / ART BADGE</span>
+                <span>CORNER LOGO BADGE</span>
                 <div class="file-btn-row">
                   <input type="file" id="logoFileInput" accept="image/*" hidden />
                   <button class="btn-mini" id="btnUploadLogo" type="button">UPLOAD</button>
-                  <button class="btn-mini btn-ghost" id="btnClearLogo" type="button" title="Remove image">✕</button>
+                  <button class="btn-mini btn-ghost" id="btnClearLogo" type="button" title="Remove badge">✕</button>
                 </div>
               </label>
             </div>
@@ -192,13 +279,13 @@
       </aside>
 
       <!-- CENTER STAGE: Preview Viewport + Fragment Trimmer + Export -->
-      <section class="stage">
+      <section class="stage" id="stageCenter">
         <div class="viewport-wrap">
           <div class="viewport-frame" id="viewportFrame">
             <canvas id="masterCanvas" width="1080" height="1920"></canvas>
-            <!-- Instagram Reels Safe-Zone Guide (Preview Only - Never Exported) -->
+            <!-- Multi-Platform Safe-Zone Guide (Preview Only - Never Exported) -->
             <div class="ig-safe-overlay hidden" id="igSafeOverlay">
-              <div class="ig-safe-top">IG TOP BAR / CAMERA</div>
+              <div class="ig-safe-top" id="safeTopLabel">IG TOP BAR / CAMERA</div>
               <div class="ig-safe-right">
                 <div class="ig-dot">♡</div>
                 <div class="ig-dot">💬</div>
@@ -208,7 +295,7 @@
               <div class="ig-safe-bottom">
                 <div class="ig-caption-bar"></div>
                 <div class="ig-caption-bar short"></div>
-                <span>IG CAPTION &amp; AUDIO BAR ZONE</span>
+                <span id="safeBotLabel">IG CAPTION &amp; AUDIO BAR ZONE</span>
               </div>
             </div>
             <!-- Recording Badge Overlay (Preview Only) -->
@@ -234,22 +321,31 @@
             </div>
 
             <div class="fragment-presets">
-              <button class="btn-micro btn-accent" id="btnAutoDrop" title="Automatically locate and lock onto the hardest drop in your beat">⚡ AUTO-DROP</button>
+              <button class="btn-micro btn-accent" id="btnAutoDrop" title="Auto-locate hardest drop">⚡ AUTO-DROP</button>
+              <button class="btn-micro" id="btnAddCue" title="Pin current rig & palette at playhead for Auto-Director">+ CUE</button>
+              <button class="btn-micro" data-dur="8">8S</button>
               <button class="btn-micro" data-dur="15">15S</button>
               <button class="btn-micro" data-dur="30">30S</button>
-              <button class="btn-micro" data-dur="60">60S</button>
               <button class="btn-micro" data-dur="all">FULL</button>
               <span class="time-range" id="timeRangeReadout">00:00.0 → 00:15.0 (15.0s)</span>
             </div>
 
             <div class="export-controls">
-              <select id="selectExportRes" class="res-select" title="Export Resolution">
-                <option value="1080" selected>1080P 60FPS</option>
-                <option value="720">720P 60FPS</option>
+              <select id="selectExportEngine" class="res-select" title="Export Engine">
+                <option value="offline" selected>⚡ FAST 60FPS MP4</option>
+                <option value="live">LIVE RECORDER</option>
               </select>
+              <select id="selectExportRes" class="res-select" title="Export Resolution">
+                <option value="1080" selected>1080P</option>
+                <option value="720">720P</option>
+              </select>
+              <label class="loop-toggle" title="Add 0.08s seamless loop micro-fade on audio boundaries">
+                <input type="checkbox" id="toggleLoopFade" checked />
+                <span>FADE</span>
+              </label>
               <button class="btn-export" id="btnExportVideo">
                 <span class="rec-icon">●</span>
-                <span id="btnExportLabel">EXPORT IG VIDEO</span>
+                <span id="btnExportLabel">EXPORT VIDEO</span>
               </button>
             </div>
           </div>
@@ -258,7 +354,7 @@
           <div class="trimmer-shell" id="trimmerShell">
             <canvas id="waveformCanvas" width="900" height="84"></canvas>
             <div class="trimmer-empty" id="trimmerEmpty">
-              DROP A BEAT ANYWHERE OR CLICK <strong>⚡ DEMO BEAT</strong> TO START
+              DROP A BEAT ANYWHERE OR CLICK <strong>⚡ DEMO</strong> TO START
             </div>
           </div>
 
@@ -270,8 +366,8 @@
         </div>
       </section>
 
-      <!-- RIGHT RACK: 6-Stem Recognition & Kinetic Drive -->
-      <aside class="rack rack-right">
+      <!-- RIGHT RACK: 6-Stem Recognition, Live FX Pads, Auto-Director & Kinetic Drive -->
+      <aside class="rack rack-right" id="rackRight">
         <section class="module">
           <div class="module-head">
             <span class="module-id">05 // 6-STEM RECOGNITION</span>
@@ -285,30 +381,12 @@
 
           <div class="meters-block">
             <div class="band-meters">
-              <div class="v-meter">
-                <div class="v-track"><div class="v-fill" id="mSub"></div></div>
-                <span>808</span>
-              </div>
-              <div class="v-meter">
-                <div class="v-track"><div class="v-fill" id="mKick"></div></div>
-                <span>KCK</span>
-              </div>
-              <div class="v-meter">
-                <div class="v-track"><div class="v-fill" id="mClap"></div></div>
-                <span>CLP</span>
-              </div>
-              <div class="v-meter">
-                <div class="v-track"><div class="v-fill" id="mLead"></div></div>
-                <span>LED</span>
-              </div>
-              <div class="v-meter">
-                <div class="v-track"><div class="v-fill" id="mHat"></div></div>
-                <span>HAT</span>
-              </div>
-              <div class="v-meter">
-                <div class="v-track"><div class="v-fill" id="mChaos"></div></div>
-                <span>CHS</span>
-              </div>
+              <div class="v-meter"><div class="v-track"><div class="v-fill" id="mSub"></div></div><span>808</span></div>
+              <div class="v-meter"><div class="v-track"><div class="v-fill" id="mKick"></div></div><span>KCK</span></div>
+              <div class="v-meter"><div class="v-track"><div class="v-fill" id="mClap"></div></div><span>CLP</span></div>
+              <div class="v-meter"><div class="v-track"><div class="v-fill" id="mLead"></div></div><span>LED</span></div>
+              <div class="v-meter"><div class="v-track"><div class="v-fill" id="mHat"></div></div><span>HAT</span></div>
+              <div class="v-meter"><div class="v-track"><div class="v-fill" id="mChaos"></div></div><span>CHS</span></div>
             </div>
 
             <div class="telemetry-stats">
@@ -325,9 +403,70 @@
           </div>
         </section>
 
+        <!-- NEW: SP-404 LIVE VISUAL FX PERFORMANCE PADS -->
         <section class="module">
           <div class="module-head">
-            <span class="module-id">06 // KINETIC DRIVE</span>
+            <span class="module-id">06 // FX PADS (Q–D)</span>
+            <div class="head-actions">
+              <label class="autotune-chip" title="Record live FX pad hits onto fragment timeline for export">
+                <input type="checkbox" id="toggleRecFx" />
+                <span>● REC</span>
+              </label>
+              <button class="btn-micro" id="btnClearFx" title="Clear recorded FX automation">CLR</button>
+            </div>
+          </div>
+          <div class="fx-pad-grid" id="fxPadGrid"></div>
+          <div class="fx-status-line" id="fxStatusLine">HOLD PADS OR KEYS Q W E A S D LIVE</div>
+        </section>
+
+        <!-- NEW: AUTO-DIRECTOR DROP SWITCHING -->
+        <section class="module">
+          <div class="module-head">
+            <span class="module-id">07 // AUTO-DIRECTOR</span>
+            <label class="autotune-chip">
+              <input type="checkbox" id="toggleDirector" />
+              <span>ON DROP</span>
+            </label>
+          </div>
+          <div class="field-grid">
+            <div class="field-row-2">
+              <label class="field">
+                <span>DROP RIG</span>
+                <select id="selectDropRig"></select>
+              </label>
+              <label class="field">
+                <span>DROP PALETTE</span>
+                <select id="selectDropPalette"></select>
+              </label>
+            </div>
+            <div class="field-row-2">
+              <label class="field">
+                <span>TRANSITION FX</span>
+                <select id="selectTransType">
+                  <option value="glitch" selected>GLITCH TEAR</option>
+                  <option value="flash">WHITEOUT FLASH</option>
+                  <option value="zoom">ZOOM PUNCH</option>
+                  <option value="crt">CRT COLLAPSE</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>TIMELINE CUES</span>
+                <button class="btn-mini" id="btnClearCues" type="button">CLEAR (0)</button>
+              </label>
+            </div>
+            <div class="callout-row">
+              <label class="autotune-chip" title="Flash kinetic banner right before the drop">
+                <input type="checkbox" id="toggleCallout" />
+                <span>PRE-DROP TEXT</span>
+              </label>
+              <input type="text" id="inputCalloutText" value="WAIT FOR THE DROP..." maxlength="28" />
+            </div>
+          </div>
+        </section>
+
+        <section class="module">
+          <div class="module-head">
+            <span class="module-id">08 // KINETIC DRIVE</span>
             <button class="btn-micro" id="btnResetParams">RESET</button>
           </div>
 
@@ -369,20 +508,6 @@
               <div class="slider-head"><span>KINETIC SPEED</span><strong id="valSpeed">1.05x</strong></div>
               <input type="range" id="paramSpeed" min="0.25" max="2.2" step="0.05" value="1.05" />
             </label>
-          </div>
-        </section>
-
-        <section class="module module-tips">
-          <div class="module-head">
-            <span class="module-id">07 // SHORTCUTS &amp; FLOW</span>
-          </div>
-          <div class="shortcut-grid">
-            <div><code>SPACE</code> Play / Pause</div>
-            <div><code>1–6</code> Switch Rig</div>
-            <div><code>[ / ]</code> Switch Genre</div>
-            <div><code>P</code> Next Palette</div>
-            <div><code>F</code> Focus Mode</div>
-            <div><code>R</code> Jump to IN</div>
           </div>
         </section>
       </aside>

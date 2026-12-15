@@ -157,7 +157,7 @@ export class WaveformTrimmer {
     });
   }
 
-  render() {
+  render(director = null) {
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
@@ -233,6 +233,29 @@ export class WaveformTrimmer {
     ctx.fillRect(outX - 22, 0, 22, 15);
     ctx.fillStyle = '#08090b';
     ctx.fillText('OUT', outX - 20, 11);
+
+    // Auto-Director Drop Pin & Custom Timeline Cue Pins!
+    if (director && director.enabled) {
+      if (director.cues.length > 0) {
+        for (let i = 0; i < director.cues.length; i++) {
+          const cxPin = (director.cues[i].timeSec / dur) * w;
+          ctx.fillStyle = '#00f2ff';
+          ctx.fillRect(cxPin - 1, 0, 2, h);
+          ctx.fillRect(cxPin - 1, h - 14, 24, 14);
+          ctx.fillStyle = '#050608';
+          ctx.font = '700 9px "JetBrains Mono", monospace';
+          ctx.fillText(`C${i + 1}`, cxPin + 4, h - 4);
+        }
+      } else if (director.dropTimeSec > this.audio.inTime && director.dropTimeSec < this.audio.outTime) {
+        const dxPin = (director.dropTimeSec / dur) * w;
+        ctx.fillStyle = '#ffd166';
+        ctx.fillRect(dxPin - 1, 0, 2, h);
+        ctx.fillRect(dxPin - 1, h - 14, 32, 14);
+        ctx.fillStyle = '#050608';
+        ctx.font = '700 9px "JetBrains Mono", monospace';
+        ctx.fillText('DROP', dxPin + 2, h - 4);
+      }
+    }
 
     // Playhead needle
     ctx.fillStyle = '#ffffff';

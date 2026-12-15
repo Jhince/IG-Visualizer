@@ -5,6 +5,13 @@
  *   corner registration marks, 96-band side micro-rulers, and kick-reactive title split.
  */
 
+const FONT_FAMILIES = {
+  chakra: '"Chakra Petch", "Space Grotesk", sans-serif',
+  syne: '"Syne", "Space Grotesk", sans-serif',
+  space: '"Space Grotesk", sans-serif',
+  mono: '"JetBrains Mono", monospace'
+};
+
 export class HudRenderer {
   formatTimecode(sec) {
     const s = Math.max(0, sec);
@@ -14,16 +21,17 @@ export class HudRenderer {
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}:${String(cs).padStart(2, '0')}`;
   }
 
-  render(ctx, w, h, audio, palette, state, timeSec) {
+  render(ctx, w, h, audio, palette, state, timeSec, overrideCurTime = null) {
     if (state.hudDensity === 'raw') return;
 
     const unit = Math.min(w, h);
     const isTall = h / w > 1.4;
+    const isWide = w / h > 1.35; // 16:9 YouTube Type Beat widescreen framing!
     const isFull = state.hudDensity === 'full';
-    const marginX = w * 0.068;
+    const marginX = isWide ? w * 0.045 : w * 0.068;
 
     const topSafeY = isTall ? h * 0.112 : h * 0.055;
-    const botSafeY = isTall ? h * 0.795 : h * 0.925;
+    const botSafeY = isTall ? h * 0.795 : h * 0.935;
 
     ctx.save();
 
@@ -32,14 +40,14 @@ export class HudRenderer {
 
     if (isFull) {
       this._drawSideMicroRulers(ctx, w, topSafeY + unit * 0.08, botSafeY - unit * 0.08, unit, palette, audio);
-      this._drawTopTelemetryBar(ctx, marginX, topSafeY, w - marginX * 2, unit, audio, palette, state, timeSec);
+      this._drawTopTelemetryBar(ctx, marginX, topSafeY, w - marginX * 2, unit, audio, palette, state, timeSec, overrideCurTime);
     }
 
-    // 2) Main Baked Artist / Beat Typography Block + 6-Stem Mini Meters (100% clear of IG UI!)
+    // 2) Main Baked Artist / Beat Typography Block + 6-Stem Mini Meters (100% clear of platform UI!)
     const blockBottomY = botSafeY - unit * 0.016;
-    const blockLeft = marginX + unit * 0.01;
-    const blockW = isTall ? w * 0.764 : w - blockLeft * 2;
-    this._drawBeatIdentityBlock(ctx, blockLeft, blockBottomY, blockW, unit, audio, palette, state, isFull);
+    const blockLeft = marginX + unit * 0.012;
+    const blockW = isTall ? w * 0.764 : (w - blockLeft * 2);
+    this._drawBeatIdentityBlock(ctx, blockLeft, blockBottomY, blockW, unit, audio, palette, state, isFull, overrideCurTime);
 
     ctx.restore();
   }
@@ -100,7 +108,7 @@ export class HudRenderer {
     ctx.restore();
   }
 
-  _drawTopTelemetryBar(ctx, x, y, bw, unit, audio, palette, state, timeSec) {
+  _drawTopTelemetryBar(ctx, x, y, bw, unit, audio, palette, state, timeSec, overrideCurTime = null) {
     const padX = unit * 0.018;
     const rowY = y + unit * 0.025;
 
@@ -113,18 +121,20 @@ export class HudRenderer {
     ctx.font = `700 ${Math.round(unit * 0.0145)}px "JetBrains Mono", monospace`;
     ctx.fillStyle = palette.hotHex;
     ctx.textAlign = 'left';
+    const prefix = audio.isLiveInput ? 'LIVE.DAW' : (overdrive ? 'OVR.CLIP' : 'SYS.REC');
     ctx.fillText(
-      `${overdrive ? 'OVR.CLIP' : 'SYS.REC'} // ${state.modeCode} // ${state.bpm} BPM`,
+      `${prefix} // ${state.modeCode} // ${state.bpm} BPM`,
       x + padX + unit * 0.019,
       rowY
     );
 
-    const relTime = Math.max(0, audio.getCurrentTime() - audio.inTime);
+    const curT = overrideCurTime !== null ? overrideCurTime : audio.getCurrentTime();
+    const relTime = Math.max(0, curT - audio.inTime);
     const fragDur = Math.max(0.1, audio.outTime - audio.inTime);
     ctx.textAlign = 'right';
     ctx.fillStyle = palette.accentHex;
     ctx.fillText(
-      `TC ${this.formatTimecode(relTime)} / ${this.formatTimecode(fragDur)}`,
+      audio.isLiveInput ? `LIVE // ${this.formatTimecode(timeSec)}` : `TC ${this.formatTimecode(relTime)} / ${this.formatTimecode(fragDur)}`,
       x + bw - padX,
       rowY
     );
@@ -159,7 +169,7 @@ export class HudRenderer {
     );
   }
 
-  _drawBeatIdentityBlock(ctx, x, bottomY, bw, unit, audio, palette, state, isFull) {
+  _drawBeatIdentityBlock(ctx, x, bottomY, bw, unit, audio, palette, state, isFull, overrideCurTime = null) {
     // Dark translucent plate for razor-sharp contrast over chaotic visuals
     const plateH = isFull ? unit * 0.132 : unit * 0.102;
     const plateY = bottomY - plateH;
@@ -173,8 +183,9 @@ export class HudRenderer {
     // Fragment Progress Rail
     const railH = Math.max(4, unit * 0.0052);
     const railY = bottomY - railH;
+    const curT = overrideCurTime !== null ? overrideCurTime : audio.getCurrentTime();
     const fragDur = Math.max(0.1, audio.outTime - audio.inTime);
-    const progress = Math.max(0, Math.min(1, (audio.getCurrentTime() - audio.inTime) / fragDur));
+    const progress = audio.isLiveInput ? 1 : Math.max(0, Math.min(1, (curT - audio.inTime) / fragDur));
 
     if (isFull) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
@@ -246,12 +257,13 @@ export class HudRenderer {
       textX = bx + badgeSize + unit * 0.022;
     }
 
-    // Bold Industrial Track Title with Kick + Snare + Chaos RGB Chromatic Split!
+    // Bold Industrial Track Title with switchable Typography Pack & Kick RGB Split!
     const title = (state.title || 'UNTITLED_BEAT').toUpperCase();
     const artist = (state.artist || '').toUpperCase();
-    const titleSize = Math.round(unit * 0.046);
+    const titleSize = Math.round(unit * (0.046 + audio.kickPulse * 0.002));
+    const fontFamily = FONT_FAMILIES[state.fontPreset || 'chakra'] || FONT_FAMILIES.chakra;
 
-    ctx.font = `700 ${titleSize}px "Chakra Petch", "Space Grotesk", sans-serif`;
+    ctx.font = `700 ${titleSize}px ${fontFamily}`;
     ctx.textAlign = 'left';
 
     const splitAmt = state.params.glitch * (audio.kickPulse * 0.75 + audio.snarePulse * 0.9 + audio.chaos * 0.35) * unit * 0.0085;

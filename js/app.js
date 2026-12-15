@@ -1,4 +1,4 @@
-import { PALETTES } from './palettes.js';
+import { PALETTES, buildCustomPalette } from './palettes.js';
 import { AudioEngine } from './audioEngine.js';
 import { generateIndustrialDemoBeat } from './demoSynth.js';
 import { ShaderEngine } from './shaderEngine.js';
@@ -6,14 +6,26 @@ import { VisualModes } from './visualModes.js';
 import { HudRenderer } from './hudRenderer.js';
 import { WaveformTrimmer } from './waveformTrimmer.js';
 import { VideoExporter } from './recorder.js';
+import { OfflineMp4Exporter } from './offlineExporter.js';
+import { AutoDirector } from './director.js';
+import { FxDeck, FX_PADS } from './fxDeck.js';
+import { MediaBackdrop } from './mediaBackdrop.js';
 import { GENRES, GENRE_MAP, VISUALIZERS, VISUALIZER_MAP, getVisualizersByGenre } from './visualizers/registry.js';
 
 const STORAGE_KEY = 'ferro_telemetry_producer_v3';
 
 const ASPECT_CONFIGS = {
-  '9:16': { w1080: 1080, h1080: 1920, w720: 720, h720: 1280, label: '9:16 REELS', cssClass: '' },
-  '4:5':  { w1080: 1080, h1080: 1350, w720: 720, h720: 900,  label: '4:5 FEED',   cssClass: 'ratio-4-5' },
-  '1:1':  { w1080: 1080, h1080: 1080, w720: 720, h720: 720,  label: '1:1 SQUARE', cssClass: 'ratio-1-1' }
+  '9:16':   { w1080: 1080, h1080: 1920, w720: 720,  h720: 1280, label: '9:16 REELS',   cssClass: '' },
+  'canvas': { w1080: 1080, h1080: 1920, w720: 720,  h720: 1280, label: 'SPOTIFY 8S',   cssClass: '', autoSpan: 8.0 },
+  '16:9':   { w1080: 1920, h1080: 1080, w720: 1280, h720: 720,  label: '16:9 YOUTUBE', cssClass: 'ratio-16-9' },
+  '4:5':    { w1080: 1080, h1080: 1350, w720: 720,  h720: 900,  label: '4:5 FEED',     cssClass: 'ratio-4-5' },
+  '1:1':    { w1080: 1080, h1080: 1080, w720: 720,  h720: 720,  label: '1:1 SQUARE',   cssClass: 'ratio-1-1' }
+};
+
+const SAFE_ZONES = {
+  ig:     { top: 'IG TOP BAR / CAMERA',      bot: 'IG CAPTION & AUDIO BAR ZONE' },
+  tiktok: { top: 'TIKTOK FOLLOWING / FOR YOU', bot: 'TIKTOK CAPTION & SOUND DISC' },
+  shorts: { top: 'YT SHORTS HEADER',          bot: 'YT SHORTS CHANNEL & TITLE' }
 };
 
 class App {
@@ -25,35 +37,63 @@ class App {
     this.shader = new ShaderEngine();
     this.visuals = new VisualModes();
     this.hud = new HudRenderer();
-    this.exporter = new VideoExporter(this.canvas, this.audio);
+    this.liveExporter = new VideoExporter(this.canvas, this.audio);
+    this.offlineExporter = new OfflineMp4Exporter();
+    this.director = new AutoDirector();
+    this.fxDeck = new FxDeck();
+    this.mediaBackdrop = new MediaBackdrop();
 
     const saved = this._loadSavedProfile();
+    const urlPreset = this._readUrlPreset();
+    const init = { ...saved, ...urlPreset };
+
+    this.customColors = {
+      accent: init.customAccent || '#ff4800',
+      secondary: init.customSecondary || '#d2d7df',
+      bg: init.customBg || '#070709'
+    };
+    this.customPalette = buildCustomPalette(this.customColors.accent, this.customColors.secondary, this.customColors.bg);
 
     this.state = {
-      activeTab: saved.activeTab || 'industrial', // genre id or 'favorites'
-      visualizerId: saved.visualizerId && VISUALIZER_MAP[saved.visualizerId] ? saved.visualizerId : 'ind_sonar',
+      activeTab: init.activeTab || 'industrial',
+      searchQuery: '',
+      visualizerId: init.visualizerId && VISUALIZER_MAP[init.visualizerId] ? init.visualizerId : 'ind_sonar',
       modeCode: 'IND-03 // SONAR // TERRAIN',
       shaderMode: 2,
-      autoTuneGenre: saved.autoTuneGenre !== undefined ? saved.autoTuneGenre : true,
-      favorites: new Set(Array.isArray(saved.favorites) ? saved.favorites : ['ind_sonar', 'xeno_tesseract', 'xeno_attractor']),
-      paletteId: saved.paletteId && PALETTES[saved.paletteId] ? saved.paletteId : 'tungsten',
-      aspect: saved.aspect && ASPECT_CONFIGS[saved.aspect] ? saved.aspect : '9:16',
-      aspectLabel: ASPECT_CONFIGS[saved.aspect || '9:16']?.label || '9:16 REELS',
-      exportRes: saved.exportRes || '1080',
-      hudDensity: saved.hudDensity || 'full',
-      title: 'CHAOS_DROP',
-      artist: saved.artist || 'PROD. BY // @YOURHANDLE',
+      shaderOverride: init.shaderOverride || 'auto',
+      mixer: {
+        layerBId: init.layerBId || 'none',
+        layerBOpacity: init.layerBOpacity !== undefined ? Number(init.layerBOpacity) : 0.55,
+        layerBBlend: init.layerBBlend || 'screen'
+      },
+      autoTuneGenre: init.autoTuneGenre !== undefined ? init.autoTuneGenre : true,
+      favorites: new Set(Array.isArray(init.favorites) ? init.favorites : ['ind_sonar', 'xeno_tesseract', 'xeno_attractor']),
+      paletteId: (init.paletteId === 'custom' || PALETTES[init.paletteId]) ? init.paletteId : 'tungsten',
+      aspect: init.aspect && ASPECT_CONFIGS[init.aspect] ? init.aspect : '9:16',
+      aspectLabel: ASPECT_CONFIGS[init.aspect || '9:16']?.label || '9:16 REELS',
+      exportRes: init.exportRes || '1080',
+      exportEngine: OfflineMp4Exporter.isSupported() ? 'offline' : 'live',
+      loopFade: true,
+      hudDensity: init.hudDensity || 'full',
+      fontPreset: init.fontPreset || 'chakra',
+      title: 'CHAOS_DROP_03',
+      artist: init.artist || 'PROD. BY // @YOURHANDLE',
       bpm: '144',
-      keyTag: saved.keyTag || 'RAW // MASTER',
+      keyTag: init.keyTag || 'RAW // MASTER',
       logoImage: null,
       theaterMode: false,
-      params: { ...GENRE_MAP.industrial.drive }
+      params: init.params ? { ...GENRE_MAP.industrial.drive, ...init.params } : { ...GENRE_MAP.industrial.drive }
     };
 
     this.trimmer = new WaveformTrimmer(
       document.getElementById('waveformCanvas'),
       this.audio,
-      () => this._updateTimeRangeReadout()
+      () => {
+        this._updateTimeRangeReadout();
+        if (this.audio.buffer) {
+          this.director.detectDropInsideFragment(this.audio.buffer, this.audio.inTime, this.audio.outTime);
+        }
+      }
     );
 
     this.lastFrameTime = performance.now();
@@ -61,23 +101,32 @@ class App {
     this.fpsFrames = 0;
     this.uiMeterTimer = 0;
     this.dragDepth = 0;
+    this.isExportingNow = false;
 
     this._cacheDom();
+    this._populateSelects();
+    this._renderFxPads();
     this._hydrateInputsFromState();
     this._renderGenreTabs();
     this._renderVisualizerCards();
     this._bindEvents();
 
-    // Select initial visualizer cleanly
     this._selectVisualizer(this.state.visualizerId, false);
     this._applyPalette(this.state.paletteId, false);
     this._applyCanvasResolution();
-    this.dom.codecReadout.textContent = this.exporter.selectedMime.label;
+    this.dom.codecReadout.textContent = OfflineMp4Exporter.isSupported()
+      ? 'MP4 60FPS'
+      : this.liveExporter.selectedMime.label;
 
     // Load user's chaotic demo beat (assets/demo_chaotic.mp3 with synth fallback)
     this._loadDemoBeat(false);
 
     requestAnimationFrame((t) => this._loop(t));
+  }
+
+  _getPaletteObj(id) {
+    if (id === 'custom') return this.customPalette;
+    return PALETTES[id] || PALETTES.tungsten;
   }
 
   _loadSavedProfile() {
@@ -91,27 +140,72 @@ class App {
 
   _saveProfile() {
     try {
-      const payload = {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
         activeTab: this.state.activeTab,
         visualizerId: this.state.visualizerId,
+        shaderOverride: this.state.shaderOverride,
+        layerBId: this.state.mixer.layerBId,
+        layerBOpacity: this.state.mixer.layerBOpacity,
+        layerBBlend: this.state.mixer.layerBBlend,
         autoTuneGenre: this.state.autoTuneGenre,
         favorites: Array.from(this.state.favorites),
         paletteId: this.state.paletteId,
+        customAccent: this.customColors.accent,
+        customSecondary: this.customColors.secondary,
+        customBg: this.customColors.bg,
         aspect: this.state.aspect,
         exportRes: this.state.exportRes,
         hudDensity: this.state.hudDensity,
+        fontPreset: this.state.fontPreset,
         artist: this.state.artist,
         keyTag: this.state.keyTag
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      }));
     } catch (_) {}
+  }
+
+  _readUrlPreset() {
+    try {
+      const hash = window.location.hash || '';
+      if (!hash.startsWith('#preset=')) return {};
+      const json = atob(decodeURIComponent(hash.slice(8)));
+      return JSON.parse(json) || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  _copySharePresetUrl() {
+    const payload = {
+      activeTab: this.state.activeTab,
+      visualizerId: this.state.visualizerId,
+      shaderOverride: this.state.shaderOverride,
+      layerBId: this.state.mixer.layerBId,
+      layerBOpacity: this.state.mixer.layerBOpacity,
+      layerBBlend: this.state.mixer.layerBBlend,
+      paletteId: this.state.paletteId,
+      customAccent: this.customColors.accent,
+      customSecondary: this.customColors.secondary,
+      customBg: this.customColors.bg,
+      aspect: this.state.aspect,
+      fontPreset: this.state.fontPreset,
+      params: this.state.params
+    };
+    const encoded = encodeURIComponent(btoa(JSON.stringify(payload)));
+    const url = `${window.location.origin}${window.location.pathname}#preset=${encoded}`;
+    window.history.replaceState(null, '', `#preset=${encoded}`);
+    navigator.clipboard?.writeText(url).catch(() => {});
+    this.dom.btnSharePreset.textContent = '✓ COPIED!';
+    setTimeout(() => { this.dom.btnSharePreset.textContent = '🔗 SHARE'; }, 1800);
   }
 
   _cacheDom() {
     const $ = (id) => document.getElementById(id);
     this.dom = {
       appShell: $('appShell'),
+      workspace: $('workspace'),
+      mobileNav: $('mobileNav'),
       globalDropOverlay: $('globalDropOverlay'),
+      btnSharePreset: $('btnSharePreset'),
       btnTheater: $('btnTheater'),
       statusLed: $('statusLed'),
       statusText: $('statusText'),
@@ -124,17 +218,43 @@ class App {
       dropzoneSub: $('dropzoneSub'),
       audioFileInput: $('audioFileInput'),
       btnLoadDemo: $('btnLoadDemo'),
+      btnLiveInput: $('btnLiveInput'),
+      liveDeviceRow: $('liveDeviceRow'),
+      selectAudioDevice: $('selectAudioDevice'),
+      btnStopLive: $('btnStopLive'),
 
+      inputRigSearch: $('inputRigSearch'),
       genreTabs: $('genreTabs'),
       genreSubtitle: $('genreSubtitle'),
       toggleAutoTune: $('toggleAutoTune'),
       btnRandomize: $('btnRandomize'),
       modeGrid: $('modeGrid'),
 
+      selectShaderOverride: $('selectShaderOverride'),
+      selectLayerB: $('selectLayerB'),
+      selectLayerBBlend: $('selectLayerBBlend'),
+      paramLayerBOpacity: $('paramLayerBOpacity'),
+      valLayerBOpacity: $('valLayerBOpacity'),
+      mediaFileInput: $('mediaFileInput'),
+      btnUploadMedia: $('btnUploadMedia'),
+      btnExtractPalette: $('btnExtractPalette'),
+      btnClearMedia: $('btnClearMedia'),
+      selectMediaMode: $('selectMediaMode'),
+      paramMediaOpacity: $('paramMediaOpacity'),
+      valMediaOpacity: $('valMediaOpacity'),
+
       paletteRow: $('paletteRow'),
+      colorAccent: $('colorAccent'),
+      colorSecondary: $('colorSecondary'),
+      colorBg: $('colorBg'),
+      btnApplyCustomPal: $('btnApplyCustomPal'),
+
       aspectRow: $('aspectRow'),
-      toggleSafeZone: $('toggleSafeZone'),
+      selectSafeZone: $('selectSafeZone'),
+      selectFontPreset: $('selectFontPreset'),
       igSafeOverlay: $('igSafeOverlay'),
+      safeTopLabel: $('safeTopLabel'),
+      safeBotLabel: $('safeBotLabel'),
       viewportFrame: $('viewportFrame'),
 
       inputTitle: $('inputTitle'),
@@ -151,11 +271,14 @@ class App {
       playLabel: $('playLabel'),
       btnRestart: $('btnRestart'),
       btnAutoDrop: $('btnAutoDrop'),
+      btnAddCue: $('btnAddCue'),
       toggleLoop: $('toggleLoop'),
       timeRangeReadout: $('timeRangeReadout'),
       trimmerEmpty: $('trimmerEmpty'),
 
+      selectExportEngine: $('selectExportEngine'),
       selectExportRes: $('selectExportRes'),
+      toggleLoopFade: $('toggleLoopFade'),
       btnExportVideo: $('btnExportVideo'),
       btnExportLabel: $('btnExportLabel'),
       exportProgressWrap: $('exportProgressWrap'),
@@ -180,19 +303,74 @@ class App {
       statDb: $('statDb'),
       statChaos: $('statChaos'),
       phaseNeedle: $('phaseNeedle'),
+
+      fxPadGrid: $('fxPadGrid'),
+      toggleRecFx: $('toggleRecFx'),
+      btnClearFx: $('btnClearFx'),
+      fxStatusLine: $('fxStatusLine'),
+
+      toggleDirector: $('toggleDirector'),
+      selectDropRig: $('selectDropRig'),
+      selectDropPalette: $('selectDropPalette'),
+      selectTransType: $('selectTransType'),
+      btnClearCues: $('btnClearCues'),
+      toggleCallout: $('toggleCallout'),
+      inputCalloutText: $('inputCalloutText'),
+
       toggleAgc: $('toggleAgc'),
       btnResetParams: $('btnResetParams')
     };
   }
 
+  _populateSelects() {
+    // Populate Layer B & Auto-Director Drop Rig selectors with all 36 rigs grouped by Genre
+    const optGroups = GENRES.map(g => {
+      const opts = getVisualizersByGenre(g.id)
+        .map(v => `<option value="${v.id}">${v.code} · ${v.name}</option>`)
+        .join('');
+      return `<optgroup label="${g.fullName}">${opts}</optgroup>`;
+    }).join('');
+
+    this.dom.selectLayerB.innerHTML = `<option value="none">OFF (SINGLE RIG)</option>${optGroups}`;
+    this.dom.selectDropRig.innerHTML = optGroups;
+    this.dom.selectDropRig.value = this.director.dropRigId;
+
+    this.dom.selectDropPalette.innerHTML = Object.values(PALETTES)
+      .map(p => `<option value="${p.id}">${p.name}</option>`)
+      .join('') + `<option value="custom">CUSTOM // FORGE</option>`;
+    this.dom.selectDropPalette.value = this.director.dropPaletteId;
+  }
+
+  _renderFxPads() {
+    this.dom.fxPadGrid.innerHTML = FX_PADS.map(p => `
+      <button class="fx-pad" data-pad="${p.id}" title="${p.desc} (Hold ${p.key})" type="button">
+        <span class="fx-pad-key">${p.key}</span>
+        <span class="fx-pad-name">${p.label}</span>
+      </button>
+    `).join('');
+  }
+
   _hydrateInputsFromState() {
+    this.dom.workspace.dataset.mobileView = 'stage';
     this.dom.inputTitle.value = this.state.title;
     this.dom.inputArtist.value = this.state.artist;
     this.dom.inputBpm.value = this.state.bpm;
     this.dom.inputKey.value = this.state.keyTag;
     this.dom.selectHudDensity.value = this.state.hudDensity;
+    this.dom.selectFontPreset.value = this.state.fontPreset;
     this.dom.selectExportRes.value = this.state.exportRes;
+    this.dom.selectExportEngine.value = this.state.exportEngine;
     this.dom.toggleAutoTune.checked = this.state.autoTuneGenre;
+    this.dom.selectShaderOverride.value = this.state.shaderOverride;
+    this.dom.selectLayerB.value = this.state.mixer.layerBId;
+    this.dom.selectLayerBBlend.value = this.state.mixer.layerBBlend;
+    this.dom.paramLayerBOpacity.value = this.state.mixer.layerBOpacity;
+    this.dom.valLayerBOpacity.textContent = `${Math.round(this.state.mixer.layerBOpacity * 100)}%`;
+
+    this.dom.colorAccent.value = this.customColors.accent;
+    this.dom.colorSecondary.value = this.customColors.secondary;
+    this.dom.colorBg.value = this.customColors.bg;
+
     this.dom.aspectRow.querySelectorAll('.seg-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.aspect === this.state.aspect);
     });
@@ -210,7 +388,9 @@ class App {
     `;
     this.dom.genreTabs.innerHTML = html;
 
-    if (this.state.activeTab === 'favorites') {
+    if (this.state.searchQuery) {
+      this.dom.genreSubtitle.textContent = `Searching all 36 rigs for "${this.state.searchQuery}"`;
+    } else if (this.state.activeTab === 'favorites') {
       this.dom.genreSubtitle.textContent = 'Your starred go-to rigs across all 6 genres';
     } else {
       const g = GENRE_MAP[this.state.activeTab];
@@ -219,12 +399,23 @@ class App {
   }
 
   _renderVisualizerCards() {
-    const list = this.state.activeTab === 'favorites'
-      ? VISUALIZERS.filter(v => this.state.favorites.has(v.id))
-      : getVisualizersByGenre(this.state.activeTab);
+    const q = this.state.searchQuery.trim().toLowerCase();
+    let list;
+    if (q) {
+      list = VISUALIZERS.filter(v =>
+        v.name.toLowerCase().includes(q) ||
+        v.desc.toLowerCase().includes(q) ||
+        v.genre.toLowerCase().includes(q) ||
+        (v.tags || []).some(t => t.toLowerCase().includes(q))
+      );
+    } else if (this.state.activeTab === 'favorites') {
+      list = VISUALIZERS.filter(v => this.state.favorites.has(v.id));
+    } else {
+      list = getVisualizersByGenre(this.state.activeTab);
+    }
 
     if (list.length === 0) {
-      this.dom.modeGrid.innerHTML = `<div class="mode-empty-favs">Click ★ on any visualizer card to pin your favorites here.</div>`;
+      this.dom.modeGrid.innerHTML = `<div class="mode-empty-favs">${q ? 'No visualizers match that search.' : 'Click ★ on any visualizer card to pin favorites here.'}</div>`;
       return;
     }
 
@@ -235,7 +426,7 @@ class App {
       return `
         <div class="mode-card ${active ? 'active' : ''}" data-viz="${v.id}" role="button" tabindex="0">
           <div class="mode-card-top">
-            <span class="mode-code">${v.code} · [${idx + 1}]</span>
+            <span class="mode-code">${v.code}${!q && idx < 6 ? ` · [${idx + 1}]` : ''}</span>
             <button class="fav-star ${starred ? 'starred' : ''}" data-fav="${v.id}" title="Toggle Favorite" type="button">★</button>
           </div>
           <span class="mode-name">${v.name}</span>
@@ -247,116 +438,202 @@ class App {
   }
 
   _bindEvents() {
-    // Full-window drag & drop anywhere on page
+    // Mobile Tab Bar
+    this.dom.mobileNav.addEventListener('click', (e) => {
+      const btn = e.target.closest('.m-tab');
+      if (!btn) return;
+      this.dom.mobileNav.querySelectorAll('.m-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      this.dom.workspace.dataset.mobileView = btn.dataset.mtab;
+      if (btn.dataset.mtab === 'stage') setTimeout(() => this.trimmer._resize(), 40);
+    });
+
+    // Full-window Drag & Drop (Smartly handles BOTH Audio beats AND Cover-Art Images/Videos!)
     window.addEventListener('dragenter', (e) => {
       if (e.dataTransfer?.types?.includes('Files')) {
         this.dragDepth++;
         this.dom.globalDropOverlay.classList.remove('hidden');
       }
     });
-    window.addEventListener('dragover', (e) => {
-      e.preventDefault();
-    });
+    window.addEventListener('dragover', (e) => e.preventDefault());
     window.addEventListener('dragleave', () => {
       this.dragDepth = Math.max(0, this.dragDepth - 1);
-      if (this.dragDepth === 0) {
-        this.dom.globalDropOverlay.classList.add('hidden');
-      }
+      if (this.dragDepth === 0) this.dom.globalDropOverlay.classList.add('hidden');
     });
     window.addEventListener('drop', (e) => {
       e.preventDefault();
       this.dragDepth = 0;
       this.dom.globalDropOverlay.classList.add('hidden');
       const file = e.dataTransfer?.files?.[0];
-      if (file && (file.type.startsWith('audio/') || /\.(wav|mp3|flac|ogg|m4a)$/i.test(file.name))) {
+      if (!file) return;
+      if (file.type.startsWith('image/') || file.type.startsWith('video/')) {
+        this._handleMediaFile(file);
+      } else if (file.type.startsWith('audio/') || /\.(wav|mp3|flac|ogg|m4a)$/i.test(file.name)) {
         this._handleAudioFile(file);
       }
     });
 
-    // Dedicated dropzone browse click
+    // Dedicated audio browse click
     const dz = this.dom.dropzone;
     dz.addEventListener('click', () => this.dom.audioFileInput.click());
-    dz.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') this.dom.audioFileInput.click();
-    });
+    dz.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') this.dom.audioFileInput.click(); });
     this.dom.audioFileInput.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
       if (file) this._handleAudioFile(file);
     });
-
     this.dom.btnLoadDemo.addEventListener('click', () => this._loadDemoBeat(true));
 
-    // Focus / Theater Mode toggle
+    // 🎙 Live DAW / Audio Interface Input
+    this.dom.btnLiveInput.addEventListener('click', () => this._toggleLiveInput());
+    this.dom.btnStopLive.addEventListener('click', () => this._stopLiveInput());
+    this.dom.selectAudioDevice.addEventListener('change', () => {
+      if (this.audio.isLiveInput) this._startLiveWithDevice(this.dom.selectAudioDevice.value);
+    });
+
+    // Share Preset & Focus Mode
+    this.dom.btnSharePreset.addEventListener('click', () => this._copySharePresetUrl());
     this.dom.btnTheater.addEventListener('click', () => this._toggleTheaterMode());
 
-    // Genre Tabs
+    // Search & Genre Tabs
+    this.dom.inputRigSearch.addEventListener('input', (e) => {
+      this.state.searchQuery = e.target.value;
+      this._renderGenreTabs();
+      this._renderVisualizerCards();
+    });
     this.dom.genreTabs.addEventListener('click', (e) => {
       const btn = e.target.closest('.genre-tab');
       if (!btn) return;
+      this.state.searchQuery = '';
+      this.dom.inputRigSearch.value = '';
       this._switchGenreTab(btn.dataset.genre);
     });
-
-    // Auto-Tune toggle
     this.dom.toggleAutoTune.addEventListener('change', (e) => {
       this.state.autoTuneGenre = e.target.checked;
       this._saveProfile();
     });
-
-    // Randomize combo button
     this.dom.btnRandomize.addEventListener('click', () => this._randomizeInGenre());
 
     // Visualizer Cards + Favorite Stars
     this.dom.modeGrid.addEventListener('click', (e) => {
       const star = e.target.closest('.fav-star');
-      if (star) {
-        e.stopPropagation();
-        this._toggleFavorite(star.dataset.fav);
+      if (star) { e.stopPropagation(); this._toggleFavorite(star.dataset.fav); return; }
+      const card = e.target.closest('.mode-card');
+      if (card) this._selectVisualizer(card.dataset.viz, false);
+    });
+
+    // DNA Mixer controls
+    this.dom.selectShaderOverride.addEventListener('change', (e) => {
+      this.state.shaderOverride = e.target.value;
+      this._saveProfile();
+    });
+    this.dom.selectLayerB.addEventListener('change', (e) => {
+      this.state.mixer.layerBId = e.target.value;
+      this._saveProfile();
+    });
+    this.dom.selectLayerBBlend.addEventListener('change', (e) => {
+      this.state.mixer.layerBBlend = e.target.value;
+      this._saveProfile();
+    });
+    this.dom.paramLayerBOpacity.addEventListener('input', (e) => {
+      this.state.mixer.layerBOpacity = parseFloat(e.target.value);
+      this.dom.valLayerBOpacity.textContent = `${Math.round(this.state.mixer.layerBOpacity * 100)}%`;
+      this._saveProfile();
+    });
+
+    // Cover-Art / Video Backdrop Reactor
+    this.dom.btnUploadMedia.addEventListener('click', () => this.dom.mediaFileInput.click());
+    this.dom.mediaFileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) this._handleMediaFile(file);
+    });
+    this.dom.btnClearMedia.addEventListener('click', () => {
+      this.mediaBackdrop.clear();
+      this.mediaBackdrop.mode = 'off';
+      this.dom.selectMediaMode.value = 'off';
+      this.dom.mediaFileInput.value = '';
+      this.dom.btnUploadMedia.textContent = '📁 UPLOAD IMG / MP4';
+    });
+    this.dom.selectMediaMode.addEventListener('change', (e) => {
+      this.mediaBackdrop.mode = e.target.value;
+    });
+    this.dom.paramMediaOpacity.addEventListener('input', (e) => {
+      this.mediaBackdrop.opacity = parseFloat(e.target.value);
+      this.dom.valMediaOpacity.textContent = `${Math.round(this.mediaBackdrop.opacity * 100)}%`;
+    });
+    this.dom.btnExtractPalette.addEventListener('click', () => {
+      const extracted = this.mediaBackdrop.extractPalette();
+      if (!extracted) {
+        this._setStatus('UPLOAD ARTWORK FIRST TO EXTRACT COLORS', this.audio.isPlaying);
         return;
       }
-      const card = e.target.closest('.mode-card');
-      if (!card) return;
-      this._selectVisualizer(card.dataset.viz, false);
+      this.customColors = { accent: extracted.accentHex, secondary: extracted.secondaryHex, bg: extracted.bgHex };
+      this.dom.colorAccent.value = extracted.accentHex;
+      this.dom.colorSecondary.value = extracted.secondaryHex;
+      this.dom.colorBg.value = extracted.bgHex;
+      this._applyCustomPalette();
+      this._setStatus('EXTRACTED PALETTE FROM ARTWORK!', this.audio.isPlaying);
     });
 
-    // Palettes
+    // Palettes + Custom Forge
     this.dom.paletteRow.addEventListener('click', (e) => {
       const btn = e.target.closest('.swatch');
-      if (!btn) return;
-      this._applyPalette(btn.dataset.palette, true);
+      if (btn) this._applyPalette(btn.dataset.palette, true);
     });
+    const onColorPick = () => {
+      this.customColors = {
+        accent: this.dom.colorAccent.value,
+        secondary: this.dom.colorSecondary.value,
+        bg: this.dom.colorBg.value
+      };
+      this._applyCustomPalette();
+    };
+    this.dom.colorAccent.addEventListener('input', onColorPick);
+    this.dom.colorSecondary.addEventListener('input', onColorPick);
+    this.dom.colorBg.addEventListener('input', onColorPick);
+    this.dom.btnApplyCustomPal.addEventListener('click', onColorPick);
 
-    // Aspect ratios
+    // Multi-Platform Aspect Ratios (including 8s Spotify Canvas & 16:9 YouTube!)
     this.dom.aspectRow.addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');
       if (!btn) return;
       this.dom.aspectRow.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       this.state.aspect = btn.dataset.aspect;
-      this.state.aspectLabel = ASPECT_CONFIGS[this.state.aspect].label;
+      const cfg = ASPECT_CONFIGS[this.state.aspect];
+      this.state.aspectLabel = cfg.label;
       this._applyCanvasResolution();
+      if (cfg.autoSpan && this.audio.buffer) {
+        const span = Math.min(cfg.autoSpan, this.audio.duration);
+        this.audio.setFragment(this.audio.inTime, Math.min(this.audio.duration, this.audio.inTime + span));
+        this._updateTimeRangeReadout();
+      }
       this._saveProfile();
     });
 
-    // Export resolution
-    this.dom.selectExportRes.addEventListener('change', (e) => {
-      this.state.exportRes = e.target.value;
-      this._applyCanvasResolution();
+    // Multi-Platform Safe-Zone Selector
+    this.dom.selectSafeZone.addEventListener('change', (e) => {
+      const val = e.target.value;
+      if (val === 'off') {
+        this.dom.igSafeOverlay.classList.add('hidden');
+      } else {
+        this.dom.igSafeOverlay.classList.remove('hidden');
+        this.dom.safeTopLabel.textContent = SAFE_ZONES[val].top;
+        this.dom.safeBotLabel.textContent = SAFE_ZONES[val].bot;
+      }
+    });
+
+    this.dom.selectFontPreset.addEventListener('change', (e) => {
+      this.state.fontPreset = e.target.value;
       this._saveProfile();
     });
 
-    // IG Safe Zone Overlay toggle
-    this.dom.toggleSafeZone.addEventListener('change', (e) => {
-      this.dom.igSafeOverlay.classList.toggle('hidden', !e.target.checked);
-    });
-
-    // Baked metadata inputs (auto-save producer tag & preferences)
+    // Metadata
     this.dom.inputTitle.addEventListener('input', (e) => { this.state.title = e.target.value; });
     this.dom.inputArtist.addEventListener('input', (e) => { this.state.artist = e.target.value; this._saveProfile(); });
     this.dom.inputBpm.addEventListener('input', (e) => { this.state.bpm = e.target.value; });
     this.dom.inputKey.addEventListener('input', (e) => { this.state.keyTag = e.target.value; this._saveProfile(); });
     this.dom.selectHudDensity.addEventListener('change', (e) => { this.state.hudDensity = e.target.value; this._saveProfile(); });
 
-    // Optional Logo / Art upload
     this.dom.btnUploadLogo.addEventListener('click', () => this.dom.logoFileInput.click());
     this.dom.logoFileInput.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
@@ -370,28 +647,36 @@ class App {
       this.dom.logoFileInput.value = '';
     });
 
-    // Transport buttons
+    // Transport & Auto-Drop & Cue Pinning
     this.dom.btnPlayPause.addEventListener('click', () => this._togglePlay());
     this.dom.btnRestart.addEventListener('click', () => {
       if (!this.audio.buffer) return;
+      this.director.resetPlaybackState();
       this.audio.seek(this.audio.inTime);
     });
-    this.dom.toggleLoop.addEventListener('change', (e) => {
-      this.audio.loop = e.target.checked;
-    });
+    this.dom.toggleLoop.addEventListener('change', (e) => { this.audio.loop = e.target.checked; });
 
-    // ⚡ Auto-Find Hardest Drop button!
     this.dom.btnAutoDrop.addEventListener('click', () => {
       if (!this.audio.buffer) return;
       const currentSpan = Math.max(8, Math.min(30, this.audio.outTime - this.audio.inTime || 15));
-      const { inTime } = this.audio.autoFindDrop(currentSpan);
+      const { inTime, outTime } = this.audio.autoFindDrop(currentSpan);
+      this.director.detectDropInsideFragment(this.audio.buffer, inTime, outTime);
       this._updateTimeRangeReadout();
       if (this.audio.isPlaying) this.audio.play(inTime);
       else this.audio.seek(inTime);
       this._setStatus(`LOCKED DROP @ ${inTime.toFixed(1)}S`, this.audio.isPlaying);
     });
 
-    // Fragment duration preset buttons (15s / 30s / 60s / FULL)
+    this.dom.btnAddCue.addEventListener('click', () => {
+      if (!this.audio.buffer) return;
+      const t = this.audio.getCurrentTime();
+      this.director.enabled = true;
+      this.dom.toggleDirector.checked = true;
+      this.director.addCue(t, this.state.visualizerId, this.state.paletteId, this.director.calloutEnabled ? this.director.calloutText : '');
+      this.dom.btnClearCues.textContent = `CLEAR (${this.director.cues.length})`;
+      this._setStatus(`PINNED CUE #${this.director.cues.length} @ ${t.toFixed(1)}S`, this.audio.isPlaying);
+    });
+
     document.querySelectorAll('[data-dur]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (!this.audio.buffer) return;
@@ -405,19 +690,72 @@ class App {
           if (start + span > dur) start = Math.max(0, dur - span);
           this.audio.setFragment(start, start + span);
         }
+        this.director.detectDropInsideFragment(this.audio.buffer, this.audio.inTime, this.audio.outTime);
         this._updateTimeRangeReadout();
       });
     });
 
-    // Export button & Abort
+    // Export Controls
+    this.dom.selectExportEngine.addEventListener('change', (e) => { this.state.exportEngine = e.target.value; });
+    this.dom.selectExportRes.addEventListener('change', (e) => { this.state.exportRes = e.target.value; this._applyCanvasResolution(); this._saveProfile(); });
+    this.dom.toggleLoopFade.addEventListener('change', (e) => { this.state.loopFade = e.target.checked; });
     this.dom.btnExportVideo.addEventListener('click', () => this._startExport());
-    this.dom.btnCancelExport.addEventListener('click', () => this.exporter.abort());
-
-    // Parameter sliders + AGC toggle
-    this.dom.toggleAgc.addEventListener('change', (e) => {
-      this.audio.agcEnabled = e.target.checked;
+    this.dom.btnCancelExport.addEventListener('click', () => {
+      this.offlineExporter.abort();
+      this.liveExporter.abort();
     });
 
+    // SP-404 Live FX Pads (Pointer Hold + Touch + Record Automation)
+    const padKeyMap = Object.fromEntries(FX_PADS.map(p => [p.key.toLowerCase(), p.id]));
+    const getRelTime = () => Math.max(0, this.audio.getCurrentTime() - this.audio.inTime);
+
+    this.dom.fxPadGrid.addEventListener('pointerdown', (e) => {
+      const btn = e.target.closest('.fx-pad');
+      if (!btn) return;
+      btn.setPointerCapture(e.pointerId);
+      this.fxDeck.pressPad(btn.dataset.pad, getRelTime());
+      btn.classList.add('active');
+      this._updateFxStatus();
+    });
+    const releasePointerPad = (e) => {
+      const btn = e.target.closest('.fx-pad');
+      if (!btn) return;
+      this.fxDeck.releasePad(btn.dataset.pad, getRelTime());
+      btn.classList.remove('active');
+      this._updateFxStatus();
+    };
+    this.dom.fxPadGrid.addEventListener('pointerup', releasePointerPad);
+    this.dom.fxPadGrid.addEventListener('pointercancel', releasePointerPad);
+
+    this.dom.toggleRecFx.addEventListener('change', (e) => {
+      this.fxDeck.recording = e.target.checked;
+      this._updateFxStatus();
+    });
+    this.dom.btnClearFx.addEventListener('click', () => {
+      this.fxDeck.clearAutomation();
+      this._updateFxStatus();
+    });
+
+    // Auto-Director Controls
+    this.dom.toggleDirector.addEventListener('change', (e) => {
+      this.director.enabled = e.target.checked;
+      this.director.resetPlaybackState();
+      if (this.director.enabled && this.audio.buffer) {
+        this.director.detectDropInsideFragment(this.audio.buffer, this.audio.inTime, this.audio.outTime);
+      }
+    });
+    this.dom.selectDropRig.addEventListener('change', (e) => { this.director.dropRigId = e.target.value; });
+    this.dom.selectDropPalette.addEventListener('change', (e) => { this.director.dropPaletteId = e.target.value; });
+    this.dom.selectTransType.addEventListener('change', (e) => { this.director.transitionType = e.target.value; });
+    this.dom.btnClearCues.addEventListener('click', () => {
+      this.director.clearCues();
+      this.dom.btnClearCues.textContent = 'CLEAR (0)';
+    });
+    this.dom.toggleCallout.addEventListener('change', (e) => { this.director.calloutEnabled = e.target.checked; });
+    this.dom.inputCalloutText.addEventListener('input', (e) => { this.director.calloutText = e.target.value; });
+
+    // Kinetic Drive Sliders
+    this.dom.toggleAgc.addEventListener('change', (e) => { this.audio.agcEnabled = e.target.checked; });
     const bindSlider = (id, key, valId, fmt) => {
       const el = document.getElementById(id);
       const out = document.getElementById(valId);
@@ -427,24 +765,31 @@ class App {
         out.textContent = fmt(num);
       });
     };
-    bindSlider('paramGain', 'gain', 'valGain', (v) => `${v.toFixed(2)}x`);
-    bindSlider('paramChaos', 'chaosDrive', 'valChaos', (v) => `${v.toFixed(2)}x`);
-    bindSlider('paramRecoil', 'recoil', 'valRecoil', (v) => `${Math.round(v * 100)}%`);
-    bindSlider('paramGlitch', 'glitch', 'valGlitch', (v) => `${Math.round(v * 100)}%`);
-    bindSlider('paramShake', 'shake', 'valShake', (v) => `${Math.round(v * 100)}%`);
-    bindSlider('paramBloom', 'bloom', 'valBloom', (v) => `${Math.round(v * 100)}%`);
-    bindSlider('paramGrain', 'grain', 'valGrain', (v) => `${Math.round(v * 100)}%`);
-    bindSlider('paramSpeed', 'speed', 'valSpeed', (v) => `${v.toFixed(2)}x`);
+    bindSlider('paramGain', 'gain', 'valGain', v => `${v.toFixed(2)}x`);
+    bindSlider('paramChaos', 'chaosDrive', 'valChaos', v => `${v.toFixed(2)}x`);
+    bindSlider('paramRecoil', 'recoil', 'valRecoil', v => `${Math.round(v * 100)}%`);
+    bindSlider('paramGlitch', 'glitch', 'valGlitch', v => `${Math.round(v * 100)}%`);
+    bindSlider('paramShake', 'shake', 'valShake', v => `${Math.round(v * 100)}%`);
+    bindSlider('paramBloom', 'bloom', 'valBloom', v => `${Math.round(v * 100)}%`);
+    bindSlider('paramGrain', 'grain', 'valGrain', v => `${Math.round(v * 100)}%`);
+    bindSlider('paramSpeed', 'speed', 'valSpeed', v => `${v.toFixed(2)}x`);
 
     this.dom.btnResetParams.addEventListener('click', () => {
       const viz = VISUALIZER_MAP[this.state.visualizerId];
-      const genre = GENRE_MAP[viz?.genre || 'industrial'];
-      this._applyGenreDriveProfile(genre, false);
+      this._applyGenreDriveProfile(GENRE_MAP[viz?.genre || 'industrial'], false);
     });
 
-    // Producer Keyboard Shortcuts
+    // Global Keyboard Shortcuts + Hold-to-Trigger FX Pads (Q W E A S D)
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
+      const low = e.key.toLowerCase();
+      if (padKeyMap[low] && !e.repeat) {
+        const pid = padKeyMap[low];
+        this.fxDeck.pressPad(pid, getRelTime());
+        this.dom.fxPadGrid.querySelector(`[data-pad="${pid}"]`)?.classList.add('active');
+        this._updateFxStatus();
+        return;
+      }
       if (e.code === 'Space') {
         e.preventDefault();
         this._togglePlay();
@@ -460,22 +805,95 @@ class App {
         if (idx < 0) idx = 0;
         idx = (idx + (e.key === ']' ? 1 : -1) + ids.length) % ids.length;
         this._switchGenreTab(ids[idx]);
-      } else if (e.key.toLowerCase() === 'p') {
+      } else if (low === 'p') {
         const keys = Object.keys(PALETTES);
         const next = keys[(keys.indexOf(this.state.paletteId) + 1) % keys.length];
         this._applyPalette(next, true);
-      } else if (e.key.toLowerCase() === 'f') {
+      } else if (low === 'f') {
         this._toggleTheaterMode();
-      } else if (e.key.toLowerCase() === 'r') {
-        if (this.audio.buffer) this.audio.seek(this.audio.inTime);
+      } else if (low === 'r') {
+        if (this.audio.buffer) {
+          this.director.resetPlaybackState();
+          this.audio.seek(this.audio.inTime);
+        }
       }
     });
+
+    window.addEventListener('keyup', (e) => {
+      const low = e.key.toLowerCase();
+      if (padKeyMap[low]) {
+        const pid = padKeyMap[low];
+        this.fxDeck.releasePad(pid, getRelTime());
+        this.dom.fxPadGrid.querySelector(`[data-pad="${pid}"]`)?.classList.remove('active');
+        this._updateFxStatus();
+      }
+    });
+  }
+
+  _updateFxStatus() {
+    const n = this.fxDeck.events.length;
+    if (this.fxDeck.recording) {
+      this.dom.fxStatusLine.textContent = `● REC FX ARMED — ${n} AUTOMATION HITS SAVED`;
+    } else if (n > 0) {
+      this.dom.fxStatusLine.textContent = `${n} RECORDED FX HITS ACTIVE IN LOOP & EXPORT`;
+    } else {
+      this.dom.fxStatusLine.textContent = 'HOLD PADS OR KEYS Q W E A S D LIVE';
+    }
+  }
+
+  async _toggleLiveInput() {
+    if (this.audio.isLiveInput) {
+      this._stopLiveInput();
+      return;
+    }
+    await this._startLiveWithDevice('');
+  }
+
+  async _startLiveWithDevice(deviceId) {
+    try {
+      await this.audio.startLiveInput(deviceId);
+      const devs = await this.audio.listAudioInputDevices();
+      this.dom.selectAudioDevice.innerHTML = devs.map((d, i) =>
+        `<option value="${d.deviceId}" ${d.deviceId === deviceId ? 'selected' : ''}>${d.label || `Audio Input ${i + 1}`}</option>`
+      ).join('');
+      this.dom.liveDeviceRow.classList.remove('hidden');
+      this.dom.btnLiveInput.classList.add('live-on');
+      this.dom.btnLiveInput.textContent = '● LIVE ON';
+      this._syncPlayButton();
+      this._setStatus('LIVE DAW / AUDIO INPUT ACTIVE', true);
+    } catch (err) {
+      this._setStatus(`LIVE INPUT DENIED: ${err.message}`, false);
+    }
+  }
+
+  _stopLiveInput() {
+    this.audio.stopLiveInput();
+    this.dom.liveDeviceRow.classList.add('hidden');
+    this.dom.btnLiveInput.classList.remove('live-on');
+    this.dom.btnLiveInput.textContent = '🎙 LIVE DAW';
+    this._setStatus('LIVE INPUT STOPPED', false);
+  }
+
+  async _handleMediaFile(file) {
+    try {
+      const info = await this.mediaBackdrop.loadFile(file);
+      this.dom.selectMediaMode.value = this.mediaBackdrop.mode;
+      this.dom.btnUploadMedia.textContent = `✓ ${info.isVideo ? 'VIDEO' : 'IMG'} LOADED`;
+      this._setStatus(`ARTWORK LOADED: ${file.name.slice(0, 22).toUpperCase()}`, this.audio.isPlaying);
+    } catch (err) {
+      this._setStatus('INVALID IMAGE OR VIDEO FILE', false);
+    }
+  }
+
+  _applyCustomPalette() {
+    this.customPalette = buildCustomPalette(this.customColors.accent, this.customColors.secondary, this.customColors.bg);
+    this._applyPalette('custom', true);
   }
 
   _toggleTheaterMode() {
     this.state.theaterMode = !this.state.theaterMode;
     this.dom.appShell.classList.toggle('theater', this.state.theaterMode);
-    this.dom.btnTheater.textContent = this.state.theaterMode ? '✕ EXIT FOCUS' : '⛶ FOCUS';
+    this.dom.btnTheater.textContent = this.state.theaterMode ? '✕ EXIT' : '⛶ FOCUS';
     setTimeout(() => this.trimmer._resize(), 60);
   }
 
@@ -487,7 +905,6 @@ class App {
     if (genreId !== 'favorites') {
       const list = getVisualizersByGenre(genreId);
       const currentViz = VISUALIZER_MAP[this.state.visualizerId];
-      // Select first visualizer in this genre if current one belongs to another genre
       if (!currentViz || currentViz.genre !== genreId) {
         if (list[0]) this._selectVisualizer(list[0].id, this.state.autoTuneGenre);
       } else if (this.state.autoTuneGenre) {
@@ -559,12 +976,11 @@ class App {
 
     const genre = GENRE_MAP[pick.genre];
     const palPool = genre?.recommendedPalettes || Object.keys(PALETTES);
-    const palPick = palPool[Math.floor(Math.random() * palPool.length)];
-    this._applyPalette(palPick, true);
+    this._applyPalette(palPool[Math.floor(Math.random() * palPool.length)], true);
   }
 
   _applyPalette(paletteId, persist = true) {
-    const pal = PALETTES[paletteId];
+    const pal = this._getPaletteObj(paletteId);
     if (!pal) return;
     this.state.paletteId = paletteId;
     document.documentElement.style.setProperty('--accent', pal.accentHex);
@@ -578,7 +994,7 @@ class App {
   }
 
   _applyCanvasResolution() {
-    const cfg = ASPECT_CONFIGS[this.state.aspect];
+    const cfg = ASPECT_CONFIGS[this.state.aspect] || ASPECT_CONFIGS['9:16'];
     const is1080 = this.state.exportRes === '1080';
     const w = is1080 ? cfg.w1080 : cfg.w720;
     const h = is1080 ? cfg.h1080 : cfg.h720;
@@ -587,17 +1003,19 @@ class App {
     this.canvas.height = h;
     this.shader.resizeForMaster(w, h);
 
-    this.dom.viewportFrame.classList.remove('ratio-4-5', 'ratio-1-1');
+    this.dom.viewportFrame.classList.remove('ratio-4-5', 'ratio-1-1', 'ratio-16-9');
     if (cfg.cssClass) this.dom.viewportFrame.classList.add(cfg.cssClass);
     this.dom.resReadout.textContent = `${w}×${h}`;
   }
 
   async _handleAudioFile(file) {
-    if (this.exporter.isRecording) return;
+    if (this.isExportingNow) return;
+    if (this.audio.isLiveInput) this._stopLiveInput();
     this._setStatus('DECODING AUDIO...', false);
     try {
       const decoded = await this.audio.loadAudioFile(file);
-      this.audio.autoFindDrop(Math.min(15.0, decoded.duration));
+      const { inTime, outTime } = this.audio.autoFindDrop(Math.min(15.0, decoded.duration));
+      this.director.detectDropInsideFragment(decoded, inTime, outTime);
       this.trimmer.buildPeaks(decoded);
       this.dom.trimmerEmpty.classList.add('hidden');
 
@@ -621,7 +1039,8 @@ class App {
   }
 
   async _loadDemoBeat(autoPlay = true) {
-    if (this.exporter.isRecording) return;
+    if (this.isExportingNow) return;
+    if (this.audio.isLiveInput) this._stopLiveInput();
     this._setStatus('LOADING CHAOTIC DEMO BEAT...', false);
     try {
       let decoded;
@@ -634,8 +1053,8 @@ class App {
         this.audio.setAudioBuffer(decoded);
       }
 
-      // Snap automatically to the hardest 15s drop of the chaotic demo beat!
-      this.audio.autoFindDrop(Math.min(15.0, decoded.duration));
+      const { inTime, outTime } = this.audio.autoFindDrop(Math.min(15.0, decoded.duration));
+      this.director.detectDropInsideFragment(decoded, inTime, outTime);
       this.trimmer.buildPeaks(decoded);
       this.dom.trimmerEmpty.classList.add('hidden');
 
@@ -661,11 +1080,12 @@ class App {
   }
 
   _togglePlay() {
-    if (this.exporter.isRecording || !this.audio.buffer) return;
+    if (this.isExportingNow || !this.audio.buffer) return;
     if (this.audio.isPlaying) {
       this.audio.pause();
       this._setStatus('PAUSED // READY', false);
     } else {
+      this.director.resetPlaybackState();
       this.audio.play();
       this._setStatus('SIGNAL LOCKED // LIVE', true);
     }
@@ -694,20 +1114,124 @@ class App {
     this.dom.statusLed.className = 'led' + (isRec ? ' recording' : isLive ? ' active' : '');
   }
 
-  _startExport() {
-    if (!this.audio.buffer || this.exporter.isRecording) return;
+  /**
+   * Unified Frame Composer (shared identically by live 60fps loop AND deterministic offline MP4 renderer!)
+   */
+  _composeFrame(absTimeSec, relTimeSec, dt, isExporting = false) {
+    const w = this.canvas.width;
+    const h = this.canvas.height;
 
+    // 1) Auto-Director evaluation (handles drop switching, timeline cues & transition FX!)
+    const dir = this.director.evaluate(absTimeSec, this.audio.inTime, this.state.visualizerId, this.state.paletteId, dt);
+    const activeViz = VISUALIZER_MAP[dir.rigId] || VISUALIZER_MAP[this.state.visualizerId];
+    const palette = this._getPaletteObj(dir.paletteId);
+    const shaderMode = this.state.shaderOverride === 'auto'
+      ? (activeViz ? activeViz.shaderMode : 0)
+      : Number(this.state.shaderOverride);
+
+    // 2) GPU WebGL2 Shader Backdrop
+    const usedShader = this.shader.render(this.audio, palette, shaderMode, this.state.params, absTimeSec, dt);
+    if (usedShader) {
+      this.ctx.drawImage(this.shader.canvas, 0, 0, w, h);
+    } else {
+      this.ctx.fillStyle = palette.bgHex;
+      this.ctx.fillRect(0, 0, w, h);
+    }
+
+    // 3) Optional Warped Cover-Art / Video Loop Backdrop
+    if (this.mediaBackdrop.hasMedia && this.mediaBackdrop.mode === 'backdrop') {
+      this.mediaBackdrop.renderBackdrop(this.ctx, w, h, this.audio, palette, this.state.params, absTimeSec);
+    }
+
+    // 4) Foreground Rig (Layer A) + Optional DNA Mixer Layer B + Optional 3D Art Slab
+    this.visuals.render(
+      this.ctx, w, h, this.audio, palette, activeViz.id,
+      this.state.params, absTimeSec, dt, this.state.mixer, this.mediaBackdrop
+    );
+
+    // 5) HUD Typography & Platform Telemetry (syncs active mode code if Auto-Director switched!)
+    const hudState = activeViz.id === this.state.visualizerId
+      ? this.state
+      : { ...this.state, modeCode: `${activeViz.code} // ${activeViz.name}` };
+    this.hud.render(this.ctx, w, h, this.audio, palette, hudState, absTimeSec, absTimeSec);
+
+    // 6) Auto-Director Transition FX & Timed Kinetic Callout Banner
+    this.director.renderTransitionAndCallout(this.ctx, w, h, dir, palette, this.audio);
+
+    // 7) Live / Recorded SP-404 Visual Performance FX Pads
+    this.fxDeck.apply(this.ctx, w, h, this.audio, palette, relTimeSec, dt, isExporting);
+  }
+
+  _startExport() {
+    if (!this.audio.buffer || this.isExportingNow) return;
+    if (this.audio.isLiveInput) this._stopLiveInput();
+
+    this.isExportingNow = true;
     this.dom.btnExportVideo.disabled = true;
     this.dom.btnExportVideo.classList.add('recording');
-    this.dom.btnExportLabel.textContent = 'RECORDING...';
+    this.dom.btnExportLabel.textContent = 'RENDERING...';
     this.dom.exportProgressWrap.classList.remove('hidden');
     this.dom.recOverlay.classList.remove('hidden');
-    this._setStatus('EXPORTING IG FRAGMENT...', false, true);
 
     const aspectSlug = this.state.aspect.replace(':', 'x');
     const filenameBase = `${this.state.title || 'FERRO_BEAT'}_${aspectSlug}`;
+    const useOffline = this.state.exportEngine === 'offline' && OfflineMp4Exporter.isSupported();
 
-    this.exporter.startExport({
+    const finishUi = (statusMsg, ok) => {
+      this.isExportingNow = false;
+      this.dom.btnExportVideo.disabled = false;
+      this.dom.btnExportVideo.classList.remove('recording');
+      this.dom.btnExportLabel.textContent = 'EXPORT VIDEO';
+      this.dom.exportProgressWrap.classList.add('hidden');
+      this.dom.recOverlay.classList.add('hidden');
+      this._syncPlayButton();
+      this._setStatus(statusMsg, ok);
+    };
+
+    if (useOffline) {
+      // Deterministic 60.00 FPS Faster-Than-Realtime WebCodecs H.264/AAC MP4 Render!
+      this.audio.pause();
+      this.audio.resetOfflineState();
+      this.director.resetPlaybackState();
+      this._setStatus('RENDERING 60FPS MP4 (WEBCODECS)...', false, true);
+
+      this.offlineExporter.export({
+        canvas: this.canvas,
+        audioBuffer: this.audio.buffer,
+        inTime: this.audio.inTime,
+        outTime: this.audio.outTime,
+        fps: 60,
+        is1080p: this.state.exportRes === '1080',
+        loopFade: this.state.loopFade,
+        filenameBase,
+        renderFrameAt: (absTime, relTime, dt) => {
+          this.audio.analyzeOfflineFrame(absTime, dt, this.state.params.gain);
+          this._composeFrame(absTime, relTime, dt, true);
+        },
+        onProgress: ({ pct, frame, totalFrames, speedX }) => {
+          this.dom.exportProgressBar.style.width = `${pct.toFixed(1)}%`;
+          const txt = `60FPS MP4 · ${frame}/${totalFrames} (${Math.round(pct)}%) · ${speedX}x`;
+          this.dom.exportProgressText.textContent = txt;
+          this.dom.recOverlayText.textContent = txt;
+        },
+        onComplete: ({ aborted, filename, sizeMb }) => {
+          if (aborted) finishUi('EXPORT ABORTED', false);
+          else finishUi(`EXPORTED ${filename} (${sizeMb} MB · 60FPS MP4)`, true);
+        },
+        onError: (msg) => {
+          console.warn('WebCodecs failed, falling back to Live Recorder:', msg);
+          this._runLiveRecorderFallback(filenameBase, finishUi);
+        }
+      });
+    } else {
+      this._runLiveRecorderFallback(filenameBase, finishUi);
+    }
+  }
+
+  _runLiveRecorderFallback(filenameBase, finishUi) {
+    this.director.resetPlaybackState();
+    this._setStatus('RECORDING LIVE STREAM...', false, true);
+    this.liveExporter.startExport({
       filenameBase,
       is1080p: this.state.exportRes === '1080',
       onProgress: ({ elapsed, total, pct }) => {
@@ -717,36 +1241,20 @@ class App {
         this.dom.recOverlayText.textContent = txt;
       },
       onComplete: ({ aborted, filename, sizeMb }) => {
-        this.dom.btnExportVideo.disabled = false;
-        this.dom.btnExportVideo.classList.remove('recording');
-        this.dom.btnExportLabel.textContent = 'EXPORT IG VIDEO';
-        this.dom.exportProgressWrap.classList.add('hidden');
-        this.dom.recOverlay.classList.add('hidden');
-        this._syncPlayButton();
-
-        if (aborted) {
-          this._setStatus('EXPORT ABORTED', false);
-        } else {
-          this._setStatus(`EXPORTED ${filename} (${sizeMb} MB)`, true);
-        }
+        if (aborted) finishUi('EXPORT ABORTED', false);
+        else finishUi(`EXPORTED ${filename} (${sizeMb} MB)`, true);
       },
-      onError: (msg) => {
-        this.dom.btnExportVideo.disabled = false;
-        this.dom.btnExportVideo.classList.remove('recording');
-        this.dom.btnExportLabel.textContent = 'EXPORT IG VIDEO';
-        this.dom.exportProgressWrap.classList.add('hidden');
-        this.dom.recOverlay.classList.add('hidden');
-        this._setStatus(`EXPORT FAILED: ${msg}`, false);
-      }
+      onError: (msg) => finishUi(`EXPORT FAILED: ${msg}`, false)
     });
   }
 
   _loop(nowMs) {
     requestAnimationFrame((t) => this._loop(t));
+    if (this.offlineExporter.isExporting) return; // Offline renderer drives the canvas deterministically!
 
     const dt = Math.min(0.05, Math.max(0.004, (nowMs - this.lastFrameTime) / 1000));
     this.lastFrameTime = nowMs;
-    const timeSec = nowMs / 1000;
+    const wallSec = nowMs / 1000;
 
     this.fpsAccum += dt;
     this.fpsFrames++;
@@ -756,34 +1264,14 @@ class App {
       this.fpsFrames = 0;
     }
 
-    this.audio.update(dt, this.state.params.gain, timeSec);
+    this.audio.update(dt, this.state.params.gain, wallSec);
 
-    const palette = PALETTES[this.state.paletteId];
-    const w = this.canvas.width;
-    const h = this.canvas.height;
+    const curT = this.audio.isLiveInput ? wallSec : this.audio.getCurrentTime();
+    const relT = this.audio.isLiveInput ? wallSec : Math.max(0, curT - this.audio.inTime);
+    const animTime = this.audio.isPlaying || this.audio.isLiveInput ? curT : wallSec;
 
-    const usedShader = this.shader.render(this.audio, palette, this.state.shaderMode, this.state.params, timeSec, dt);
-    if (usedShader) {
-      this.ctx.drawImage(this.shader.canvas, 0, 0, w, h);
-    } else {
-      this.ctx.fillStyle = palette.bgHex;
-      this.ctx.fillRect(0, 0, w, h);
-    }
-
-    this.visuals.render(
-      this.ctx,
-      w,
-      h,
-      this.audio,
-      palette,
-      this.state.visualizerId,
-      this.state.params,
-      timeSec,
-      dt
-    );
-
-    this.hud.render(this.ctx, w, h, this.audio, palette, this.state, timeSec);
-    this.trimmer.render();
+    this._composeFrame(animTime, relT, dt, this.liveExporter.isRecording);
+    this.trimmer.render(this.director);
 
     this.uiMeterTimer += dt;
     if (this.uiMeterTimer >= 0.033) {
